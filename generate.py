@@ -789,8 +789,8 @@ def build_rank_image(rank: int, target_h: int) -> Image.Image | None:
     return combined
 
 
-def tint_digit_image(digit_img: Image.Image, color: tuple[int, int, int], strength: float = 0.38) -> Image.Image:
-    """Teinte subtilement le PNG avec la couleur du film tout en préservant les reflets et la transparence."""
+def tint_digit_image(digit_img: Image.Image, color: tuple[int, int, int], strength: float = 0.82) -> Image.Image:
+    """Applique fortement la couleur du poster sur le chiffre tout en gardant les reflets et la transparence."""
     r, g, b, a = digit_img.split()
     rgb = Image.merge("RGB", (r, g, b))
     color_layer = Image.new("RGB", rgb.size, color)
@@ -800,16 +800,19 @@ def tint_digit_image(digit_img: Image.Image, color: tuple[int, int, int], streng
 
 
 def extract_accent_color(poster: Image.Image) -> tuple[int, int, int]:
-    """Extrait une couleur dominante lumineuse et saturée de l'affiche pour le halo (glow)."""
-    small = poster.resize((48, 48), Image.Resampling.LANCZOS).convert("RGB")
-    dr, dg, db = ImageStat.Stat(small).mean
-    lum = 0.2126 * dr + 0.7152 * dg + 0.0722 * db
-    factor = max(1.0, 165.0 / max(1.0, lum))
-    return (
-        min(255, int(dr * factor)),
-        min(255, int(dg * factor)),
-        min(255, int(db * factor)),
-    )
+    """Extrait la couleur la plus vibrante/dominante du poster au lieu d'une moyenne terne."""
+    small = poster.resize((64, 64), Image.Resampling.LANCZOS).convert("RGB")
+    hsv = small.convert("HSV")
+    best_color = (120, 180, 255)
+    best_score = -1.0
+    for (r, g, b), (h, s, v) in zip(small.getdata(), hsv.getdata()):
+        if v < 45 or s < 35:
+            continue
+        score = (s / 255.0) * 2.0 + (v / 255.0)
+        if score > best_score:
+            best_score = score
+            best_color = (r, g, b)
+    return best_color
 
 
 def render_poster_card(poster: Image.Image, rank: int) -> Image.Image:
@@ -817,11 +820,11 @@ def render_poster_card(poster: Image.Image, rank: int) -> Image.Image:
     base = Image.new("RGBA", (W, H), (4, 5, 8, 255))
 
     is_double = rank >= 10
-    poster_w = 430 if not is_double else 390
+    poster_w = 400 if not is_double else 365
     poster_h = round(poster_w * 1.50)
     radius = 30
 
-    margin_right = 18
+    margin_right = 20
     poster_x = W - poster_w - margin_right
     poster_y = (H - poster_h) // 2
 
@@ -845,12 +848,12 @@ def render_poster_card(poster: Image.Image, rank: int) -> Image.Image:
     )
     base.alpha_composite(glow_tight.filter(ImageFilter.GaussianBlur(14)))
 
-    # 2. Chiffre PNG avec chevauchement
-    target_h = int(poster_h * 0.90)
+    # 2. Chiffre PNG bien visible à gauche avec un léger effleurement sur le poster
+    target_h = int(poster_h * 0.78)
     digit_img = build_rank_image(rank, target_h)
 
     if digit_img is not None:
-        max_digit_w = poster_x + int(poster_w * 0.14) - 8
+        max_digit_w = poster_x + 15
         if digit_img.width > max_digit_w:
             scale = max_digit_w / digit_img.width
             digit_img = digit_img.resize(
@@ -858,11 +861,11 @@ def render_poster_card(poster: Image.Image, rank: int) -> Image.Image:
                 Image.Resampling.LANCZOS,
             )
 
-        overlap_px = int(digit_img.width * (0.14 if not is_double else 0.12))
-        nx = max(6, poster_x - digit_img.width + overlap_px)
-        ny = poster_y + (poster_h - digit_img.height) // 2 + int(poster_h * 0.02)
+        overlap_px = int(digit_img.width * (0.06 if not is_double else 0.05))
+        nx = max(12, poster_x - digit_img.width + overlap_px)
+        ny = poster_y + (poster_h - digit_img.height) // 2
 
-        tinted = tint_digit_image(digit_img, (tr, tg, tb), strength=0.38)
+        tinted = tint_digit_image(digit_img, (tr, tg, tb), strength=0.82)
 
         digit_glow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
         d_alpha = tinted.split()[3]
