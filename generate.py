@@ -733,71 +733,147 @@ def paste_poster(base: Image.Image, poster: Image.Image, x: int, y: int, w: int,
 
 
 def render_poster_card(poster: Image.Image, rank: int) -> Image.Image:
-    """Large vertical poster with silver glass styling and visible ranking."""
-    text = str(rank)
+    """Portrait 2:3 ranking card with silver glass numbers and rounded poster."""
 
-    base = Image.new("RGBA", (POSTER_W, POSTER_H), (12, 12, 14, 255))
-    draw = ImageDraw.Draw(base)
+    W, H = POSTER_W, POSTER_H
+    base = Image.new("RGBA", (W, H), (12, 12, 14, 255))
 
-    # Large transparent ranking number with silver outline
-    f = font_for(text, int(POSTER_W * 0.68), int(POSTER_H * 0.82))
-    l, t, r, b = f.getbbox(text)
-    nh = b - t
+    # --------------------------------------------------
+    # POSTER: large portrait image, completely separate
+    # from the ranking number.
+    # --------------------------------------------------
+    poster_w, poster_h = 408, 612
+    poster_x = 180
+    poster_y = (H - poster_h) // 2
 
-    x = 4 - l
-    y = (POSTER_H - nh) // 2 - t
+    frame_pad = 10
+    fx = poster_x - frame_pad
+    fy = poster_y - frame_pad
+    fw = poster_w + frame_pad * 2
+    fh = poster_h + frame_pad * 2
 
-    number_layer = Image.new("RGBA", base.size, (0, 0, 0, 0))
-    number_draw = ImageDraw.Draw(number_layer)
-    number_draw.text(
-        (x, y),
-        text,
-        font=f,
-        fill=(0, 0, 0, 0),
-        stroke_width=max(5, round(nh * 0.025)),
-        stroke_fill=(195, 198, 203, 245)
+    # Strong, soft silver halo around the poster frame
+    poster_glow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    pg = ImageDraw.Draw(poster_glow)
+    pg.rounded_rectangle(
+        (fx - 5, fy - 5, fx + fw + 5, fy + fh + 5),
+        radius=24,
+        outline=(215, 219, 226, 220),
+        width=7
     )
-    base.alpha_composite(number_layer)
-
-    # Larger vertical poster, shifted left
-    poster_w = 480
-    poster_h = 720
-    poster_x = 105
-    poster_y = (POSTER_H - poster_h) // 2
-
-    frame_x = poster_x - 8
-    frame_y = poster_y - 8
-    frame_w = poster_w + 16
-    frame_h = poster_h + 16
-
-    # Soft silver halo
-    draw.rounded_rectangle(
-        (frame_x - 4, frame_y - 4,
-         frame_x + frame_w + 4, frame_y + frame_h + 4),
-        radius=20,
-        outline=(185, 190, 198, 100),
-        width=4
+    base.alpha_composite(
+        poster_glow.filter(ImageFilter.GaussianBlur(13))
     )
 
-    # Silver frosted-glass frame
-    draw.rounded_rectangle(
-        (frame_x, frame_y,
-         frame_x + frame_w, frame_y + frame_h),
-        radius=17,
-        fill=(105, 108, 115, 235),
-        outline=(225, 227, 232, 235),
+    # Solid frosted silver frame
+    frame = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    fd = ImageDraw.Draw(frame)
+    fd.rounded_rectangle(
+        (fx, fy, fx + fw, fy + fh),
+        radius=21,
+        fill=(135, 138, 145, 245),
+        outline=(238, 240, 244, 255),
         width=3
     )
+    fd.rounded_rectangle(
+        (fx + 4, fy + 4, fx + fw - 4, fy + fh - 4),
+        radius=17,
+        outline=(250, 250, 252, 190),
+        width=2
+    )
+    base.alpha_composite(frame)
 
-    draw.rounded_rectangle(
-        (frame_x + 4, frame_y + 4,
-         frame_x + frame_w - 4, frame_y + frame_h - 4),
-        radius=13,
-        outline=(245, 246, 248, 150),
+    # Actual poster with genuinely rounded corners
+    p = cover(poster, poster_w, poster_h).convert("RGBA")
+    mask = Image.new("L", (poster_w, poster_h), 0)
+    ImageDraw.Draw(mask).rounded_rectangle(
+        (0, 0, poster_w - 1, poster_h - 1),
+        radius=16,
+        fill=255
+    )
+    p.putalpha(mask)
+    base.alpha_composite(p, (poster_x, poster_y))
+
+    # Fine silver highlight on the poster edge
+    ImageDraw.Draw(base).rounded_rectangle(
+        (poster_x, poster_y,
+         poster_x + poster_w - 1, poster_y + poster_h - 1),
+        radius=16,
+        outline=(242, 244, 247, 210),
         width=2
     )
 
-    paste_poster(base, poster, poster_x, poster_y, poster_w, poster_h)
+    # --------------------------------------------------
+    # RANKING: independent glass plaque in left column.
+    # Its right edge is x=160; poster frame starts x=170.
+    # There is no overlap.
+    # --------------------------------------------------
+    text = str(rank)
+    f = font_for(text, 116, 650)
+
+    l, t, r, b = f.getbbox(text)
+    tw, th = r - l, b - t
+
+    plaque_x = 12
+    plaque_w = 148
+    plaque_h = th + 58
+    plaque_y = (H - plaque_h) // 2
+
+    # Silver halo around the complete number plaque
+    number_glow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    ng = ImageDraw.Draw(number_glow)
+    ng.rounded_rectangle(
+        (plaque_x - 5, plaque_y - 5,
+         plaque_x + plaque_w + 5, plaque_y + plaque_h + 5),
+        radius=24,
+        outline=(220, 224, 231, 235),
+        width=7
+    )
+    base.alpha_composite(
+        number_glow.filter(ImageFilter.GaussianBlur(13))
+    )
+
+    # Opaque silver glass plaque
+    plaque = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    nd = ImageDraw.Draw(plaque)
+
+    nd.rounded_rectangle(
+        (plaque_x, plaque_y,
+         plaque_x + plaque_w, plaque_y + plaque_h),
+        radius=20,
+        fill=(95, 99, 107, 235),
+        outline=(235, 238, 243, 255),
+        width=3
+    )
+    nd.rounded_rectangle(
+        (plaque_x + 4, plaque_y + 4,
+         plaque_x + plaque_w - 4, plaque_y + plaque_h - 4),
+        radius=16,
+        outline=(250, 251, 253, 190),
+        width=2
+    )
+
+    # Center the complete numeral inside its plaque
+    nx = plaque_x + (plaque_w - tw) // 2 - l
+    ny = plaque_y + (plaque_h - th) // 2 - t
+    stroke = max(6, round(th * 0.025))
+
+    # Hollow silver lettering with its own soft glow
+    lettering = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    ld = ImageDraw.Draw(lettering)
+    ld.text(
+        (nx, ny),
+        text,
+        font=f,
+        fill=(0, 0, 0, 0),
+        stroke_width=stroke,
+        stroke_fill=(235, 238, 243, 255)
+    )
+
+    lettering_glow = lettering.filter(ImageFilter.GaussianBlur(7))
+    base.alpha_composite(lettering_glow)
+    plaque.alpha_composite(lettering)
+    base.alpha_composite(plaque)
 
     return base.convert("RGB")
 
