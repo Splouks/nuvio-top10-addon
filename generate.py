@@ -607,7 +607,7 @@ def movement_text(mv: dict) -> str:
 
 
 # ----------------------------------------------------------------------------------------------- artwork
-def fetch_image(url: str | None, mode: str = "RGB") -> Image.Image | None:8
+def fetch_image(url: str | None, mode: str = "RGB") -> Image.Image | None:
     if not url:
         return None
     try:
