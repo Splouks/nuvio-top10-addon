@@ -733,109 +733,101 @@ def paste_poster(base: Image.Image, poster: Image.Image, x: int, y: int, w: int,
 
 
 def render_poster_card(poster: Image.Image, rank: int) -> Image.Image:
-    """Affiche verticale (2:3) avec effet verre argenté fumé, halo lumineux discret
-    et grand numéro chromé bien visible sur la gauche."""
+    """Affiche verticale (2:3) avec GRAND chiffre en verre argenté brillant
+    100% visible à gauche (aucun chevauchement) et halo lumineux discret."""
 
-    W, H = POSTER_W, POSTER_H
-    # Fond sombre très légèrement teinté (anthracite/noir fumé)
-    base = Image.new("RGBA", (W, H), (10, 11, 14, 255))
+    W, H = POSTER_W, POSTER_H  # 680 x 1020
+    # Fond sombre très propre (se fond dans Nuvio/Stremio)
+    base = Image.new("RGBA", (W, H), (8, 9, 12, 255))
 
     text = str(rank)
     is_double = len(text) > 1
 
     # --------------------------------------------------
-    # 1. GRAND NUMÉRO EN VERRE ARGENTÉ FUMÉ (À GAUCHE)
+    # 1. GRAND CHIFFRE 100% VISIBLE (AUCUN CHEVAUCHEMENT)
     # --------------------------------------------------
-    max_num_w = 310 if is_double else 270
-    max_num_h = int(H * 0.78)
-    f = font_for(text, max_num_w, max_num_h)
-    stroke = max(4, round(f.size * 0.018))
+    poster_w = 430 if not is_double else 390
+    poster_h = round(poster_w * 1.5)  # Ratio portrait strict 2:3
+    margin_left = 14
+    gap = 18
+    margin_right = 12
 
+    # Espace 100% réservé au chiffre à gauche de l'affiche
+    num_area_w = W - poster_w - margin_left - gap - margin_right
+    max_num_h = int(H * 0.72)
+
+    f = font_for(text, num_area_w, max_num_h)
+    stroke = max(5, round(f.size * 0.024))
     l, t, r, b = f.getbbox(text, stroke_width=stroke)
     tw, th = r - l, b - t
 
-    # Positionnement : bien dégagé à gauche, centré verticalement
-    nx = (16 if is_double else 24) - l
+    # Centré proprement dans la colonne de gauche
+    nx = margin_left + (num_area_w - tw) // 2 - l
     ny = (H - th) // 2 - t
 
-    # Masque plein du chiffre
     fill_mask = Image.new("L", (W, H), 0)
     ImageDraw.Draw(fill_mask).text((nx, ny), text, font=f, fill=255)
 
-    # Masque du contour chromé
     outline_mask = Image.new("L", (W, H), 0)
     ImageDraw.Draw(outline_mask).text(
         (nx, ny), text, font=f, fill=0, stroke_width=stroke, stroke_fill=255
     )
 
-    # Halo lumineux très discret derrière le numéro
-    num_glow_mask = ImageChops.lighter(fill_mask, outline_mask).filter(
-        ImageFilter.GaussianBlur(18)
+    # Halo lumineux doux derrière le chiffre
+    glow_mask = ImageChops.lighter(fill_mask, outline_mask).filter(
+        ImageFilter.GaussianBlur(20)
     )
-    num_glow = Image.new("RGBA", (W, H), (210, 220, 235, 0))
-    num_glow.putalpha(Image.eval(num_glow_mask, lambda a: int(a * 0.28)))
-    base.alpha_composite(num_glow)
+    glow = Image.new("RGBA", (W, H), (225, 235, 255, 0))
+    glow.putalpha(Image.eval(glow_mask, lambda a: int(a * 0.42)))
+    base.alpha_composite(glow)
 
-    # Remplissage "verre fumé argenté" (dégradé vertical lisse)
+    # Dégradé "verre argenté brillant" (fort contraste + haute opacité)
     glass = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     gd = ImageDraw.Draw(glass)
     for y in range(H):
-        p = y / max(1, H - 1)
-        if p < 0.35:
-            # Reflet haut clair mais fumé
-            k = p / 0.35
-            r_c = int(170 - 95 * k)
-            g_c = int(176 - 95 * k)
-            b_c = int(186 - 92 * k)
-            a_c = int(195 - 50 * k)
-        elif p < 0.65:
-            # Milieu fumé / sombre (effet verre teinté)
-            k = (p - 0.35) / 0.30
-            r_c = int(75 - 35 * k)
-            g_c = int(81 - 37 * k)
-            b_c = int(94 - 40 * k)
-            a_c = int(145 + 15 * k)
+        # Position relative à l'intérieur du chiffre (0.0 haut -> 1.0 bas)
+        p = max(0.0, min(1.0, (y - (ny + t)) / max(1, th)))
+        if p < 0.18:
+            # Reflet blanc chrome tout en haut
+            k = p / 0.18
+            c = int(255 - 40 * k)
+            a = 250
+        elif p < 0.48:
+            # Argent clair translucide
+            k = (p - 0.18) / 0.30
+            c = int(215 - 95 * k)
+            a = 240
+        elif p < 0.56:
+            # Arête de reflet spéculaire (effet verre coupé)
+            c = 105
+            a = 235
+        elif p < 0.80:
+            # Zone argent fumé
+            k = (p - 0.56) / 0.24
+            c = int(165 + 45 * k)
+            a = 242
         else:
-            # Base argentée plus douce
-            k = (p - 0.65) / 0.35
-            r_c = int(40 + 85 * k)
-            g_c = int(44 + 88 * k)
-            b_c = int(54 + 92 * k)
-            a_c = int(160 + 25 * k)
-        gd.line((0, y, W, y), fill=(r_c, g_c, b_c, a_c))
+            # Base argent lumineux
+            k = (p - 0.80) / 0.20
+            c = int(210 + 35 * k)
+            a = 250
+        gd.line((0, y, W, y), fill=(c, min(255, c + 4), min(255, c + 12), a))
 
-    # Applique correctement le masque du chiffre sans écraser l'alpha du dégradé
-    glass_alpha = ImageChops.multiply(glass.split()[3], fill_mask)
-    glass.putalpha(glass_alpha)
+    glass.putalpha(ImageChops.multiply(glass.split()[3], fill_mask))
     base.alpha_composite(glass)
 
-    # Contour argenté métallique
-    edge = Image.new("RGBA", (W, H), (195, 204, 218, 0))
-    edge.putalpha(Image.eval(outline_mask, lambda a: int(a * 0.85)))
+    # Bordure chromée brillante nette
+    edge = Image.new("RGBA", (W, H), (240, 245, 255, 0))
+    edge.putalpha(Image.eval(outline_mask, lambda a: int(a * 0.95)))
     base.alpha_composite(edge)
 
-    # Fin reflet lumineux sur le bord supérieur du chiffre
-    highlight = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    ImageDraw.Draw(highlight).text(
-        (nx, ny - 1),
-        text,
-        font=f,
-        fill=(0, 0, 0, 0),
-        stroke_width=2,
-        stroke_fill=(240, 244, 250, 120),
-    )
-    base.alpha_composite(highlight)
-
     # --------------------------------------------------
-    # 2. AFFICHE VERTICALE (DEVANT, DÉCALÉE À DROITE)
+    # 2. AFFICHE VERTICALE (DÉMARRE APRÈS LE CHIFFRE)
     # --------------------------------------------------
-    poster_w = 455
-    poster_h = round(poster_w * 1.5)  # 683px -> ratio portrait strict 2:3
-    poster_x = W - poster_w - 22      # 203px laissés à gauche pour le numéro
+    poster_x = W - poster_w - margin_right
     poster_y = (H - poster_h) // 2
     radius = 22
 
-    # Préparation de l'affiche avec coins arrondis
     p = cover(poster, poster_w, poster_h).convert("RGBA")
     mask = Image.new("L", (poster_w, poster_h), 0)
     ImageDraw.Draw(mask).rounded_rectangle(
@@ -843,37 +835,25 @@ def render_poster_card(poster: Image.Image, rank: int) -> Image.Image:
     )
     p.putalpha(mask)
 
-    # Ombre portée douce derrière l'affiche pour détacher le numéro
-    shadow_mask = Image.new("L", (W, H), 0)
-    ImageDraw.Draw(shadow_mask).rounded_rectangle(
-        (poster_x - 8, poster_y + 4, poster_x + poster_w + 8, poster_y + poster_h + 18),
-        radius=radius + 4,
-        fill=210,
-    )
-    shadow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    shadow.putalpha(shadow_mask.filter(ImageFilter.GaussianBlur(18)))
-    base.alpha_composite(shadow)
-
-    # Halo lumineux discret autour de l'affiche
+    # Halo lumineux argenté autour de l'affiche
     halo_mask = Image.new("L", (W, H), 0)
     ImageDraw.Draw(halo_mask).rounded_rectangle(
-        (poster_x - 2, poster_y - 2, poster_x + poster_w + 2, poster_y + poster_h + 2),
-        radius=radius + 2,
-        outline=220,
-        width=4,
+        (poster_x - 3, poster_y - 3, poster_x + poster_w + 3, poster_y + poster_h + 3),
+        radius=radius + 3,
+        outline=255,
+        width=6,
     )
-    halo = Image.new("RGBA", (W, H), (225, 232, 245, 0))
-    halo.putalpha(Image.eval(halo_mask.filter(ImageFilter.GaussianBlur(12)), lambda a: int(a * 0.55)))
+    halo = Image.new("RGBA", (W, H), (235, 242, 255, 0))
+    halo.putalpha(Image.eval(halo_mask.filter(ImageFilter.GaussianBlur(14)), lambda a: int(a * 0.65)))
     base.alpha_composite(halo)
 
-    # Collage de l'affiche verticale
     base.alpha_composite(p, (poster_x, poster_y))
 
-    # Fine bordure en verre argenté autour de l'affiche
+    # Fine bordure verre argenté sur l'affiche
     ImageDraw.Draw(base).rounded_rectangle(
         (poster_x, poster_y, poster_x + poster_w - 1, poster_y + poster_h - 1),
         radius=radius,
-        outline=(210, 218, 230, 175),
+        outline=(235, 240, 250, 215),
         width=2,
     )
 
