@@ -732,125 +732,152 @@ def paste_poster(base: Image.Image, poster: Image.Image, x: int, y: int, w: int,
     base.alpha_composite(p, (x, y))
 
 
-
 def render_poster_card(poster: Image.Image, rank: int) -> Image.Image:
-    """Large portrait poster with oversized silver-glass ranking."""
+    """Affiche verticale (2:3) avec effet verre argenté fumé, halo lumineux discret
+    et grand numéro chromé bien visible sur la gauche."""
 
     W, H = POSTER_W, POSTER_H
-    base = Image.new("RGBA", (W, H), (10, 10, 12, 255))
+    # Fond sombre très légèrement teinté (anthracite/noir fumé)
+    base = Image.new("RGBA", (W, H), (10, 11, 14, 255))
 
     text = str(rank)
+    is_double = len(text) > 1
 
     # --------------------------------------------------
-    # RANKING: oversized, behind the poster
+    # 1. GRAND NUMÉRO EN VERRE ARGENTÉ FUMÉ (À GAUCHE)
     # --------------------------------------------------
-    f = font_for(text, 600, 900)
-    stroke = 7
+    max_num_w = 310 if is_double else 270
+    max_num_h = int(H * 0.78)
+    f = font_for(text, max_num_w, max_num_h)
+    stroke = max(4, round(f.size * 0.018))
 
     l, t, r, b = f.getbbox(text, stroke_width=stroke)
-    th = b - t
+    tw, th = r - l, b - t
 
-    # Position the number so it extends behind the poster
-    nx = 8 - l
+    # Positionnement : bien dégagé à gauche, centré verticalement
+    nx = (16 if is_double else 24) - l
     ny = (H - th) // 2 - t
 
-    # Number silhouette
+    # Masque plein du chiffre
     fill_mask = Image.new("L", (W, H), 0)
-    ImageDraw.Draw(fill_mask).text(
-        (nx, ny), text, font=f, fill=255
-    )
+    ImageDraw.Draw(fill_mask).text((nx, ny), text, font=f, fill=255)
 
-    # Silver outline mask
+    # Masque du contour chromé
     outline_mask = Image.new("L", (W, H), 0)
     ImageDraw.Draw(outline_mask).text(
-        (nx, ny), text, font=f,
-        fill=0, stroke_width=stroke, stroke_fill=255
+        (nx, ny), text, font=f, fill=0, stroke_width=stroke, stroke_fill=255
     )
 
-    # Combined mask for the outer glow
-    glow_mask = Image.new("L", (W, H), 0)
-    glow_mask = ImageChops.lighter(fill_mask, outline_mask)
+    # Halo lumineux très discret derrière le numéro
+    num_glow_mask = ImageChops.lighter(fill_mask, outline_mask).filter(
+        ImageFilter.GaussianBlur(18)
+    )
+    num_glow = Image.new("RGBA", (W, H), (210, 220, 235, 0))
+    num_glow.putalpha(Image.eval(num_glow_mask, lambda a: int(a * 0.28)))
+    base.alpha_composite(num_glow)
 
-    glow = Image.new("RGBA", (W, H), (185, 195, 210, 0))
-    glow.putalpha(glow_mask.filter(ImageFilter.GaussianBlur(16)))
-    base.alpha_composite(glow)
-
-    # Silver glass gradient
+    # Remplissage "verre fumé argenté" (dégradé vertical lisse)
     glass = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     gd = ImageDraw.Draw(glass)
-
     for y in range(H):
-        if y < H * 0.30:
-            color = (225, 230, 238, 150)
-        elif y < H * 0.65:
-            color = (125, 140, 160, 115)
+        p = y / max(1, H - 1)
+        if p < 0.35:
+            # Reflet haut clair mais fumé
+            k = p / 0.35
+            r_c = int(170 - 95 * k)
+            g_c = int(176 - 95 * k)
+            b_c = int(186 - 92 * k)
+            a_c = int(195 - 50 * k)
+        elif p < 0.65:
+            # Milieu fumé / sombre (effet verre teinté)
+            k = (p - 0.35) / 0.30
+            r_c = int(75 - 35 * k)
+            g_c = int(81 - 37 * k)
+            b_c = int(94 - 40 * k)
+            a_c = int(145 + 15 * k)
         else:
-            color = (205, 213, 225, 145)
+            # Base argentée plus douce
+            k = (p - 0.65) / 0.35
+            r_c = int(40 + 85 * k)
+            g_c = int(44 + 88 * k)
+            b_c = int(54 + 92 * k)
+            a_c = int(160 + 25 * k)
+        gd.line((0, y, W, y), fill=(r_c, g_c, b_c, a_c))
 
-        gd.line((0, y, W, y), fill=color)
-
-    glass.putalpha(
-        Image.eval(fill_mask, lambda a: int(a * 0.72))
-    )
+    # Applique correctement le masque du chiffre sans écraser l'alpha du dégradé
+    glass_alpha = ImageChops.multiply(glass.split()[3], fill_mask)
+    glass.putalpha(glass_alpha)
     base.alpha_composite(glass)
 
-    # Metallic silver outline
-    edge = Image.new("RGBA", (W, H), (170, 183, 201, 0))
-    edge.putalpha(outline_mask)
+    # Contour argenté métallique
+    edge = Image.new("RGBA", (W, H), (195, 204, 218, 0))
+    edge.putalpha(Image.eval(outline_mask, lambda a: int(a * 0.85)))
     base.alpha_composite(edge)
 
-    # Fine luminous reflection
-    reflection = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    ImageDraw.Draw(reflection).text(
-        (nx, ny - 1), text, font=f,
+    # Fin reflet lumineux sur le bord supérieur du chiffre
+    highlight = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    ImageDraw.Draw(highlight).text(
+        (nx, ny - 1),
+        text,
+        font=f,
         fill=(0, 0, 0, 0),
         stroke_width=2,
-        stroke_fill=(225, 230, 238, 135)
+        stroke_fill=(240, 244, 250, 120),
     )
-    base.alpha_composite(reflection)
+    base.alpha_composite(highlight)
 
     # --------------------------------------------------
-    # POSTER: drawn LAST, in front of the number
+    # 2. AFFICHE VERTICALE (DEVANT, DÉCALÉE À DROITE)
     # --------------------------------------------------
-    poster_w, poster_h = 525, 788
-    poster_x = 145
+    poster_w = 455
+    poster_h = round(poster_w * 1.5)  # 683px -> ratio portrait strict 2:3
+    poster_x = W - poster_w - 22      # 203px laissés à gauche pour le numéro
     poster_y = (H - poster_h) // 2
-    radius = 24
+    radius = 22
 
+    # Préparation de l'affiche avec coins arrondis
     p = cover(poster, poster_w, poster_h).convert("RGBA")
-
     mask = Image.new("L", (poster_w, poster_h), 0)
     ImageDraw.Draw(mask).rounded_rectangle(
-        (0, 0, poster_w - 1, poster_h - 1),
-        radius=radius, fill=255
+        (0, 0, poster_w - 1, poster_h - 1), radius=radius, fill=255
     )
     p.putalpha(mask)
 
+    # Ombre portée douce derrière l'affiche pour détacher le numéro
+    shadow_mask = Image.new("L", (W, H), 0)
+    ImageDraw.Draw(shadow_mask).rounded_rectangle(
+        (poster_x - 8, poster_y + 4, poster_x + poster_w + 8, poster_y + poster_h + 18),
+        radius=radius + 4,
+        fill=210,
+    )
+    shadow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    shadow.putalpha(shadow_mask.filter(ImageFilter.GaussianBlur(18)))
+    base.alpha_composite(shadow)
+
+    # Halo lumineux discret autour de l'affiche
     halo_mask = Image.new("L", (W, H), 0)
     ImageDraw.Draw(halo_mask).rounded_rectangle(
-        (poster_x - 3, poster_y - 3,
-         poster_x + poster_w + 3, poster_y + poster_h + 3),
-        radius=radius + 3,
-        outline=210,
-        width=4
+        (poster_x - 2, poster_y - 2, poster_x + poster_w + 2, poster_y + poster_h + 2),
+        radius=radius + 2,
+        outline=220,
+        width=4,
     )
-
-    halo = Image.new("RGBA", (W, H), (190, 198, 210, 0))
-    halo.putalpha(halo_mask.filter(ImageFilter.GaussianBlur(14)))
+    halo = Image.new("RGBA", (W, H), (225, 232, 245, 0))
+    halo.putalpha(Image.eval(halo_mask.filter(ImageFilter.GaussianBlur(12)), lambda a: int(a * 0.55)))
     base.alpha_composite(halo)
 
+    # Collage de l'affiche verticale
     base.alpha_composite(p, (poster_x, poster_y))
 
+    # Fine bordure en verre argenté autour de l'affiche
     ImageDraw.Draw(base).rounded_rectangle(
-        (poster_x, poster_y,
-         poster_x + poster_w - 1, poster_y + poster_h - 1),
+        (poster_x, poster_y, poster_x + poster_w - 1, poster_y + poster_h - 1),
         radius=radius,
-        outline=(175, 185, 199, 190),
-        width=2
+        outline=(210, 218, 230, 175),
+        width=2,
     )
 
     return base.convert("RGB")
-
 
 
 def render_wide_card(poster: Image.Image, backdrop: Image.Image | None, logo: Image.Image | None,
