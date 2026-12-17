@@ -840,40 +840,104 @@ def render_poster_card(poster: Image.Image, rank: int) -> Image.Image:
     nd.rounded_rectangle(
         (plaque_x, plaque_y,
          plaque_x + plaque_w, plaque_y + plaque_h),
-        radius=20,
-        fill=(95, 99, 107, 235),
-        outline=(235, 238, 243, 255),
-        width=3
+
+def render_poster_card(poster: Image.Image, rank: int) -> Image.Image:
+    """Large rounded portrait poster with giant visible silver-glass ranking."""
+
+    W, H = POSTER_W, POSTER_H
+    base = Image.new("RGBA", (W, H), (10, 10, 12, 255))
+
+    # --------------------------------------------------
+    # POSTER: larger vertical 2:3 format
+    # --------------------------------------------------
+    poster_w, poster_h = 480, 720
+    poster_x = 110
+    poster_y = (H - poster_h) // 2
+    radius = 22
+
+    p = cover(poster, poster_w, poster_h).convert("RGBA")
+
+    # Real rounded corners on the poster itself
+    poster_mask = Image.new("L", (poster_w, poster_h), 0)
+    ImageDraw.Draw(poster_mask).rounded_rectangle(
+        (0, 0, poster_w - 1, poster_h - 1),
+        radius=radius,
+        fill=255
     )
-    nd.rounded_rectangle(
-        (plaque_x + 4, plaque_y + 4,
-         plaque_x + plaque_w - 4, plaque_y + plaque_h - 4),
-        radius=16,
-        outline=(250, 251, 253, 190),
+    p.putalpha(poster_mask)
+
+    # Soft silver halo, not a thick grey frame
+    halo_mask = Image.new("L", (W, H), 0)
+    ImageDraw.Draw(halo_mask).rounded_rectangle(
+        (poster_x - 3, poster_y - 3,
+         poster_x + poster_w + 3, poster_y + poster_h + 3),
+        radius=radius + 3,
+        outline=210,
+        width=4
+    )
+
+    poster_halo = Image.new("RGBA", (W, H), (205, 210, 218, 0))
+    poster_halo.putalpha(halo_mask.filter(ImageFilter.GaussianBlur(13)))
+    base.alpha_composite(poster_halo)
+
+    # Poster image
+    base.alpha_composite(p, (poster_x, poster_y))
+
+    # Very fine silver edge
+    ImageDraw.Draw(base).rounded_rectangle(
+        (poster_x, poster_y,
+         poster_x + poster_w - 1, poster_y + poster_h - 1),
+        radius=radius,
+        outline=(205, 211, 220, 175),
         width=2
     )
 
-    # Center the complete numeral inside its plaque
-    nx = plaque_x + (plaque_w - tw) // 2 - l
-    ny = plaque_y + (plaque_h - th) // 2 - t
-    stroke = max(6, round(th * 0.025))
+    # --------------------------------------------------
+    # RANKING: giant hollow number, drawn IN FRONT
+    # No plaque, no square, no opaque background.
+    # --------------------------------------------------
+    text = str(rank)
 
-    # Hollow silver lettering with its own soft glow
-    lettering = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    ld = ImageDraw.Draw(lettering)
-    ld.text(
+    # Reserve enough room for the complete numeral and its outline
+    f = font_for(text, 550, 740)
+    l, t, r, b = f.getbbox(text)
+    tw, th = r - l, b - t
+
+    stroke = max(8, round(th * 0.025))
+
+    # Keep the entire outline inside the card
+    nx = stroke + 5 - l
+    ny = (H - th) // 2 - t
+
+    # Create the outline mask for the silver halo
+    number_mask = Image.new("L", (W, H), 0)
+    ImageDraw.Draw(number_mask).text(
+        (nx, ny),
+        text,
+        font=f,
+        fill=0,
+        stroke_width=stroke,
+        stroke_fill=255
+    )
+
+    # Silver glow around the complete numeral
+    number_halo = Image.new("RGBA", (W, H), (205, 212, 222, 0))
+    number_halo.putalpha(
+        number_mask.filter(ImageFilter.GaussianBlur(10))
+    )
+    base.alpha_composite(number_halo)
+
+    # Hollow silver glass numeral, no white interior
+    number_layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    ImageDraw.Draw(number_layer).text(
         (nx, ny),
         text,
         font=f,
         fill=(0, 0, 0, 0),
         stroke_width=stroke,
-        stroke_fill=(235, 238, 243, 255)
+        stroke_fill=(218, 223, 231, 250)
     )
-
-    lettering_glow = lettering.filter(ImageFilter.GaussianBlur(7))
-    base.alpha_composite(lettering_glow)
-    plaque.alpha_composite(lettering)
-    base.alpha_composite(plaque)
+    base.alpha_composite(number_layer)
 
     return base.convert("RGB")
 
