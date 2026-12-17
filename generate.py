@@ -732,37 +732,41 @@ def paste_poster(base: Image.Image, poster: Image.Image, x: int, y: int, w: int,
     base.alpha_composite(p, (x, y))
 
 
-def render_poster_card(poster: Image.Image, rank: int) -> Image.Image:
-    """2:3 card.
-    overlay (default): full-bleed poster with the numeral drawn over its lower-left corner (Netflix mobile style).
-    merged           : poster top-right, big numeral bottom-left with the poster's lower corner overlapping it."""
-    text = str(rank)
-    if POSTER_STYLE != "merged":
-        card = cover(poster, POSTER_W, POSTER_H).convert("RGBA")
-        card.alpha_composite(gradient(POSTER_W, POSTER_H, "bottom", 200))
-        box_h = int(POSTER_H * (0.32 if rank < 10 else 0.27))
-        draw_number(card, text, (26, POSTER_H - 22 - box_h, int(POSTER_W * 0.80), POSTER_H - 22), "left")
-        return card.convert("RGB")
-    base = Image.new("RGBA", (POSTER_W, POSTER_H), (12, 12, 12, 255))
-    tint = dominant_tint(poster)
-    glow = Image.new("RGBA", (POSTER_W, POSTER_H), (0, 0, 0, 0))
-    ImageDraw.Draw(glow).ellipse((0, -POSTER_H * 0.1, POSTER_W * 1.3, POSTER_H * 0.9), fill=tint + (60,))
-    base.alpha_composite(glow.filter(ImageFilter.GaussianBlur(120)))
-    pad = 18
-    ph = round(POSTER_H * 0.74)
-    pw = round(ph * 2 / 3)
-    px, py = POSTER_W - pad - pw, pad
-    f = ImageFont.truetype(str(FONT), round(POSTER_H * 0.42 / 0.72))
-    l, t, r, b = f.getbbox(text)
-    while pad + (r - l) > POSTER_W - pad:
-        f = ImageFont.truetype(str(FONT), f.size - 8)
-        l, t, r, b = f.getbbox(text)
-    nw, nh = r - l, b - t
-    bottom = POSTER_H - pad - 4
-    draw_number(base, text, (pad, bottom - nh, pad + nw, bottom), "left", font=f)
-    paste_poster(base, poster, px, py, pw, ph)
-    return base.convert("RGB")
 
+def render_poster_card(poster: Image.Image, rank: int) -> Image.Image:
+    """Vertical Netflix-style poster with a giant outlined rank behind it."""
+    text = str(rank)
+
+    base = Image.new("RGBA", (POSTER_W, POSTER_H), (12, 12, 12, 255))
+
+    # Large transparent numeral with a light grey outline
+    f = font_for(text, POSTER_W - 20, int(POSTER_H * 0.88))
+    l, t, r, b = f.getbbox(text)
+    nh = b - t
+    x = 8 - l
+    y = (POSTER_H - nh) // 2 - t
+    stroke = max(8, round(nh * 0.025))
+
+    number_layer = Image.new("RGBA", base.size, (0, 0, 0, 0))
+    ImageDraw.Draw(number_layer).text(
+        (x, y),
+        text,
+        font=f,
+        fill=(0, 0, 0, 0),
+        stroke_width=stroke,
+        stroke_fill=(195, 195, 195, 255)
+    )
+    base.alpha_composite(number_layer)
+
+    # Vertical poster placed in front of the numeral
+    poster_w = 390
+    poster_h = round(poster_w * 1.5)
+    poster_x = POSTER_W - poster_w - 12
+    poster_y = (POSTER_H - poster_h) // 2
+
+    paste_poster(base, poster, poster_x, poster_y, poster_w, poster_h)
+
+    return base.convert("RGB")
 
 def render_wide_card(poster: Image.Image, backdrop: Image.Image | None, logo: Image.Image | None,
                      rank: int) -> Image.Image:
