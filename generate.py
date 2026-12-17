@@ -734,125 +734,154 @@ def paste_poster(base: Image.Image, poster: Image.Image, x: int, y: int, w: int,
     base.alpha_composite(p, (x, y))
 
 
+def load_digit_png(digit_char: str) -> Image.Image | None:
+    """Cherche 0.png .. 9.png dans la racine du repo ou les sous-dossiers courants."""
+    candidates = [
+        ROOT / f"{digit_char}.png",
+        ROOT / "digits" / f"{digit_char}.png",
+        ROOT / "assets" / f"{digit_char}.png",
+        ROOT / "images" / f"{digit_char}.png",
+        ROOT / "img" / f"{digit_char}.png",
+    ]
+    for path in candidates:
+        if path.exists():
+            return Image.open(path).convert("RGBA")
+    return None
+
+
+def build_rank_image(rank: int, target_h: int) -> Image.Image | None:
+    """Charge le PNG du rang (et assemble 1.png + 0.png pour le 10), redimensionné à target_h."""
+    text = str(rank)
+    imgs = []
+    for ch in text:
+        im = load_digit_png(ch)
+        if im is None:
+            return None
+        bbox = im.getbbox()
+        if bbox:
+            im = im.crop(bbox)
+        scale = target_h / max(1, im.height)
+        im = im.resize((max(1, round(im.width * scale)), target_h), Image.Resampling.LANCZOS)
+        imgs.append(im)
+
+    if len(imgs) == 1:
+        return imgs[0]
+
+    overlap_10 = int(target_h * 0.06)
+    total_w = sum(i.width for i in imgs) - overlap_10 * (len(imgs) - 1)
+    combined = Image.new("RGBA", (max(1, total_w), target_h), (0, 0, 0, 0))
+    cur_x = 0
+    for i in imgs:
+        combined.alpha_composite(i, (cur_x, 0))
+        cur_x += i.width - overlap_10
+    return combined
+
+
+def tint_digit_image(digit_img: Image.Image, color: tuple[int, int, int], strength: float = 0.38) -> Image.Image:
+    """Teinte subtilement le PNG avec la couleur du film tout en préservant les reflets et la transparence."""
+    r, g, b, a = digit_img.split()
+    rgb = Image.merge("RGB", (r, g, b))
+    color_layer = Image.new("RGB", rgb.size, color)
+    tinted_rgb = Image.blend(rgb, ImageChops.multiply(rgb, color_layer), strength)
+    tr, tg, tb = tinted_rgb.split()
+    return Image.merge("RGBA", (tr, tg, tb, a))
+
+
+def extract_accent_color(poster: Image.Image) -> tuple[int, int, int]:
+    """Extrait une couleur dominante lumineuse et saturée de l'affiche pour le halo (glow)."""
+    small = poster.resize((48, 48), Image.Resampling.LANCZOS).convert("RGB")
+    dr, dg, db = ImageStat.Stat(small).mean
+    lum = 0.2126 * dr + 0.7152 * dg + 0.0722 * db
+    factor = max(1.0, 165.0 / max(1.0, lum))
+    return (
+        min(255, int(dr * factor)),
+        min(255, int(dg * factor)),
+        min(255, int(db * factor)),
+    )
+
+
 def render_poster_card(poster: Image.Image, rank: int) -> Image.Image:
     W, H = POSTER_W, POSTER_H
     base = Image.new("RGBA", (W, H), (4, 5, 8, 255))
 
-    text = str(rank)
-    is_double = len(text) > 1
+    is_double = rank >= 10
+    poster_w = 430 if not is_double else 390
+    poster_h = round(poster_w * 1.50)
+    radius = 30
 
-    poster_w = 385 if not is_double else 350
-    poster_h = round(poster_w * 1.51)
-
-    margin_right = 16
+    margin_right = 18
     poster_x = W - poster_w - margin_right
     poster_y = (H - poster_h) // 2
-    radius = 34
 
-    margin_left = 14
-    gap = 48 if not is_double else 34
-    num_area_w = poster_x - margin_left - gap
-    target_h = int(poster_h * 0.99)
+    tr, tg, tb = extract_accent_color(poster)
 
-    custom_fonts = sorted(Path("fonts").glob("*.[ot]tf")) if Path("fonts").exists() else []
-    if custom_fonts:
-        font_path = str(custom_fonts[0])
-    else:
-        font_path = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
-        if not os.path.exists(font_path):
-            font_path = "arial.ttf"
-
-    f = ImageFont.truetype(font_path, target_h)
-    l, t, r, b = f.getbbox(text)
-    raw_w, raw_h = max(1, r - l), max(1, b - t)
-
-    tmp_fill = Image.new("L", (raw_w + 30, raw_h + 30), 0)
-    ImageDraw.Draw(tmp_fill).text((15 - l, 15 - t), text, font=f, fill=255)
-
-    fit_w = min(int(raw_w * 0.72), num_area_w)
-    fill_crop = tmp_fill.resize((fit_w, target_h), Image.LANCZOS)
-
-    nx = margin_left + (num_area_w - fit_w) // 2
-    ny = poster_y + (poster_h - target_h) // 2
-
-    fill_mask = Image.new("L", (W, H), 0)
-    fill_mask.paste(fill_crop, (nx, ny))
-
-    thumb = poster.resize((1, 1), Image.Resampling.LANCZOS)
-    dr, dg, db = thumb.getpixel((0, 0))[:3]
-
-    lum = 0.2126 * dr + 0.7152 * dg + 0.0722 * db
-    factor = max(1.0, 140.0 / max(1, lum))
-    tr = min(255, int(dr * factor * 0.95))
-    tg = min(255, int(dg * factor * 0.95))
-    tb = min(255, int(db * factor * 1.05))
-
-    glass_base = Image.new("RGBA", (W, H), (tr, tg, tb, 0))
-    glass_base.putalpha(Image.eval(fill_mask, lambda a: int(a * 0.26)))
-    base.alpha_composite(glass_base)
-
-    edge_inner = fill_mask.filter(ImageFilter.GaussianBlur(3))
-    glass_glow = Image.new("RGBA", (W, H), (tr, tg, tb, 0))
-    glass_glow.putalpha(Image.eval(edge_inner, lambda a: int(a * 0.22)))
-    base.alpha_composite(glass_glow)
-
-    outline_mask = ImageChops.subtract(fill_mask, fill_mask.filter(ImageFilter.MinFilter(3)))
-    edge_highlight = Image.new("RGBA", (W, H), (min(255, tr + 40), min(255, tg + 40), min(255, tb + 50), 0))
-    edge_highlight.putalpha(Image.eval(outline_mask, lambda a: int(a * 0.55)))
-    base.alpha_composite(edge_highlight)
-
-    specular_mask = ImageChops.subtract(fill_mask, ImageChops.offset(fill_mask, 0, 3))
-    specular = Image.new("RGBA", (W, H), (255, 255, 255, 0))
-    specular.putalpha(Image.eval(specular_mask, lambda a: int(a * 0.65)))
-    base.alpha_composite(specular)
-
-    p_resized = poster.resize((poster_w, poster_h), Image.Resampling.LANCZOS).convert("RGBA")
-
-    bleed = 18
-    ambient = poster.resize((poster_w + bleed * 2, poster_h + bleed * 2), Image.Resampling.LANCZOS).convert("RGBA")
-    ambient = ambient.filter(ImageFilter.GaussianBlur(32))
-
-    ambient_mask = Image.new("L", (poster_w + bleed * 2, poster_h + bleed * 2), 0)
-    ImageDraw.Draw(ambient_mask).rounded_rectangle(
-        (0, 0, poster_w + bleed * 2 - 1, poster_h + bleed * 2 - 1),
-        radius=radius + bleed,
-        fill=255,
+    # 1. Halo lumineux (Glow)
+    bleed = 46
+    glow_layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    ImageDraw.Draw(glow_layer).rounded_rectangle(
+        (poster_x - 10, poster_y - 10, poster_x + poster_w + 10, poster_y + poster_h + 10),
+        radius=radius + 10,
+        fill=(tr, tg, tb, 165),
     )
-    ambient.putalpha(
-        Image.eval(
-            ambient_mask.filter(ImageFilter.GaussianBlur(16)),
-            lambda a: int(a * 0.52),
-        )
-    )
-    base.alpha_composite(ambient, (poster_x - bleed, poster_y - bleed))
+    base.alpha_composite(glow_layer.filter(ImageFilter.GaussianBlur(bleed)))
 
-    sheen = Image.new("RGBA", (poster_w, poster_h), (0, 0, 0, 0))
-    ImageDraw.Draw(sheen).polygon(
-        [
-            (0, 0),
-            (int(poster_w * 0.72), 0),
-            (int(poster_w * 0.22), poster_h),
-            (0, poster_h),
-        ],
-        fill=(255, 255, 255, 22),
+    glow_tight = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    ImageDraw.Draw(glow_tight).rounded_rectangle(
+        (poster_x - 2, poster_y - 2, poster_x + poster_w + 2, poster_y + poster_h + 2),
+        radius=radius + 2,
+        fill=(tr, tg, tb, 190),
     )
-    p_resized.alpha_composite(sheen.filter(ImageFilter.GaussianBlur(24)))
+    base.alpha_composite(glow_tight.filter(ImageFilter.GaussianBlur(14)))
 
-    vignette = Image.new("L", (poster_w, poster_h), 0)
-    ImageDraw.Draw(vignette).rounded_rectangle(
-        (0, 0, poster_w - 1, poster_h - 1), radius=radius, outline=255, width=22
-    )
-    vig_layer = Image.new("RGBA", (poster_w, poster_h), (0, 0, 0, 0))
-    vig_layer.putalpha(Image.eval(vignette.filter(ImageFilter.GaussianBlur(14)), lambda a: int(a * 0.35)))
-    p_resized.alpha_composite(vig_layer)
+    # 2. Chiffre PNG avec chevauchement
+    target_h = int(poster_h * 0.90)
+    digit_img = build_rank_image(rank, target_h)
 
+    if digit_img is not None:
+        max_digit_w = poster_x + int(poster_w * 0.14) - 8
+        if digit_img.width > max_digit_w:
+            scale = max_digit_w / digit_img.width
+            digit_img = digit_img.resize(
+                (max(1, round(digit_img.width * scale)), max(1, round(digit_img.height * scale))),
+                Image.Resampling.LANCZOS,
+            )
+
+        overlap_px = int(digit_img.width * (0.14 if not is_double else 0.12))
+        nx = max(6, poster_x - digit_img.width + overlap_px)
+        ny = poster_y + (poster_h - digit_img.height) // 2 + int(poster_h * 0.02)
+
+        tinted = tint_digit_image(digit_img, (tr, tg, tb), strength=0.38)
+
+        digit_glow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        d_alpha = tinted.split()[3]
+        solid_color = Image.new("RGBA", tinted.size, (tr, tg, tb, 130))
+        digit_glow.paste(solid_color, (nx, ny), d_alpha)
+        base.alpha_composite(digit_glow.filter(ImageFilter.GaussianBlur(22)))
+
+        shadow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        solid_black = Image.new("RGBA", tinted.size, (0, 0, 0, 180))
+        shadow.paste(solid_black, (nx + 6, ny + 8), d_alpha)
+        base.alpha_composite(shadow.filter(ImageFilter.GaussianBlur(10)))
+
+        base.alpha_composite(tinted, (nx, ny))
+
+    # 3. Affiche arrondie + fine bordure lumineuse
+    p_resized = cover(poster, poster_w, poster_h).convert("RGBA")
     mask = Image.new("L", (poster_w, poster_h), 0)
     ImageDraw.Draw(mask).rounded_rectangle(
         (0, 0, poster_w - 1, poster_h - 1), radius=radius, fill=255
     )
     p_resized.putalpha(mask)
-
     base.alpha_composite(p_resized, (poster_x, poster_y))
+
+    border_layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    ImageDraw.Draw(border_layer).rounded_rectangle(
+        (poster_x, poster_y, poster_x + poster_w - 1, poster_y + poster_h - 1),
+        radius=radius,
+        outline=(min(255, tr + 55), min(255, tg + 55), min(255, tb + 55), 210),
+        width=2,
+    )
+    base.alpha_composite(border_layer)
 
     return base.convert("RGB")
 
