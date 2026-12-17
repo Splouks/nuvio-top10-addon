@@ -788,19 +788,43 @@ def build_rank_image(rank: int, target_h: int) -> Image.Image | None:
         cur_x += i.width - overlap_10
     return combined
 
+def apply_poster_glass_effect(
+    digit_img: Image.Image,
+    poster: Image.Image,
+    accent_color: tuple[int, int, int],
+) -> Image.Image:
+    """Remplit l'intérieur du chiffre avec l'affiche floutée + reflets façon verre 3D."""
+    w, h = digit_img.size
+    alpha = digit_img.split()[3]
 
-def tint_digit_image(digit_img: Image.Image, color: tuple[int, int, int], strength: float = 0.82) -> Image.Image:
-    """Applique fortement la couleur du poster sur le chiffre tout en gardant les reflets et la transparence."""
-    r, g, b, a = digit_img.split()
-    rgb = Image.merge("RGB", (r, g, b))
-    color_layer = Image.new("RGB", rgb.size, color)
-    tinted_rgb = Image.blend(rgb, ImageChops.multiply(rgb, color_layer), strength)
-    tr, tg, tb = tinted_rgb.split()
-    return Image.merge("RGBA", (tr, tg, tb, a))
+    # 1. Texture du poster agrandie et floutée
+    poster_bg = cover(poster, w, h).convert("RGBA")
+    poster_bg = poster_bg.filter(ImageFilter.GaussianBlur(radius=14))
+
+    # 2. Légère teinte d'accent pour garder du peps
+    tint_layer = Image.new("RGBA", (w, h), (*accent_color, 95))
+    poster_bg = Image.alpha_composite(poster_bg, tint_layer)
+
+    # 3. Conserver le relief/reflet du PNG d'origine
+    r, g, b, _ = digit_img.split()
+    digit_rgb = Image.merge("RGB", (r, g, b))
+    p_rgb = poster_bg.convert("RGB")
+    blended_rgb = Image.blend(p_rgb, ImageChops.hard_light(p_rgb, digit_rgb), 0.45)
+
+    # 4. Fin contour lumineux façon verre sur les bords
+    edges = alpha.filter(ImageFilter.FIND_EDGES).filter(ImageFilter.GaussianBlur(radius=1))
+    tr, tg, tb = accent_color
+    rim_color = (min(255, tr + 110), min(255, tg + 110), min(255, tb + 110))
+    rim_layer = Image.new("RGB", (w, h), rim_color)
+    final_rgb = Image.composite(rim_layer, blended_rgb, edges)
+
+    # 5. Découpage strict selon la forme du chiffre
+    fr, fg, fb = final_rgb.split()
+    return Image.merge("RGBA", (fr, fg, fb, alpha))
 
 
 def extract_accent_color(poster: Image.Image) -> tuple[int, int, int]:
-    """Extrait la couleur la plus vibrante/dominante du poster au lieu d'une moyenne terne."""
+    """Extrait la couleur la plus vibrante/dominante du poster."""
     small = poster.resize((64, 64), Image.Resampling.LANCZOS).convert("RGB")
     hsv = small.convert("HSV")
     best_color = (120, 180, 255)
@@ -848,7 +872,7 @@ def render_poster_card(poster: Image.Image, rank: int) -> Image.Image:
     )
     base.alpha_composite(glow_tight.filter(ImageFilter.GaussianBlur(14)))
 
-    # 2. Chiffre PNG bien visible à gauche avec un léger effleurement sur le poster
+    # 2. Chiffre PNG avec effet verre flouté tiré de l'affiche
     target_h = int(poster_h * 0.78)
     digit_img = build_rank_image(rank, target_h)
 
@@ -865,7 +889,7 @@ def render_poster_card(poster: Image.Image, rank: int) -> Image.Image:
         nx = max(12, poster_x - digit_img.width + overlap_px)
         ny = poster_y + (poster_h - digit_img.height) // 2
 
-        tinted = tint_digit_image(digit_img, (tr, tg, tb), strength=0.82)
+        tinted = apply_poster_glass_effect(digit_img, poster, (tr, tg, tb))
 
         digit_glow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
         d_alpha = tinted.split()[3]
