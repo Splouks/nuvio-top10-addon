@@ -732,21 +732,19 @@ def paste_poster(base: Image.Image, poster: Image.Image, x: int, y: int, w: int,
     base.alpha_composite(p, (x, y))
 
 
-
-
 def render_poster_card(poster: Image.Image, rank: int) -> Image.Image:
-    """Vertical poster card with opaque silver glass styling."""
+    """Large vertical poster with silver glass styling and visible ranking."""
     text = str(rank)
 
     base = Image.new("RGBA", (POSTER_W, POSTER_H), (12, 12, 14, 255))
     draw = ImageDraw.Draw(base)
 
-    # Large solid metallic silver ranking number
+    # Large transparent ranking number with silver outline
     f = font_for(text, int(POSTER_W * 0.68), int(POSTER_H * 0.82))
     l, t, r, b = f.getbbox(text)
     nh = b - t
 
-    x = -l + 4
+    x = 4 - l
     y = (POSTER_H - nh) // 2 - t
 
     number_layer = Image.new("RGBA", base.size, (0, 0, 0, 0))
@@ -755,54 +753,54 @@ def render_poster_card(poster: Image.Image, rank: int) -> Image.Image:
         (x, y),
         text,
         font=f,
-        fill=(205, 207, 211, 235),
-        stroke_width=max(2, round(nh * 0.012)),
-        stroke_fill=(245, 245, 248, 245)
+        fill=(0, 0, 0, 0),
+        stroke_width=max(5, round(nh * 0.025)),
+        stroke_fill=(195, 198, 203, 245)
     )
     base.alpha_composite(number_layer)
 
-    # Vertical poster with an opaque silver glass frame
-    poster_w = 390
-    poster_h = round(poster_w * 1.5)
-    poster_x = POSTER_W - poster_w - 24
+    # Larger vertical poster, shifted left
+    poster_w = 480
+    poster_h = 720
+    poster_x = 105
     poster_y = (POSTER_H - poster_h) // 2
 
-    frame_x = poster_x - 10
-    frame_y = poster_y - 10
-    frame_w = poster_w + 20
-    frame_h = poster_h + 20
+    frame_x = poster_x - 8
+    frame_y = poster_y - 8
+    frame_w = poster_w + 16
+    frame_h = poster_h + 16
 
-    # Soft, restrained silver halo
+    # Soft silver halo
     draw.rounded_rectangle(
         (frame_x - 4, frame_y - 4,
          frame_x + frame_w + 4, frame_y + frame_h + 4),
-        radius=22,
-        outline=(185, 190, 198, 105),
-        width=5
+        radius=20,
+        outline=(185, 190, 198, 100),
+        width=4
     )
 
-    # Opaque frosted-glass panel
+    # Silver frosted-glass frame
     draw.rounded_rectangle(
         (frame_x, frame_y,
          frame_x + frame_w, frame_y + frame_h),
-        radius=19,
+        radius=17,
         fill=(105, 108, 115, 235),
-        outline=(225, 227, 232, 245),
+        outline=(225, 227, 232, 235),
         width=3
     )
 
-    # Inner silver highlight
     draw.rounded_rectangle(
         (frame_x + 4, frame_y + 4,
          frame_x + frame_w - 4, frame_y + frame_h - 4),
-        radius=15,
-        outline=(245, 246, 248, 170),
+        radius=13,
+        outline=(245, 246, 248, 150),
         width=2
     )
 
     paste_poster(base, poster, poster_x, poster_y, poster_w, poster_h)
 
     return base.convert("RGB")
+
 
 def render_wide_card(poster: Image.Image, backdrop: Image.Image | None, logo: Image.Image | None,
                      rank: int) -> Image.Image:
