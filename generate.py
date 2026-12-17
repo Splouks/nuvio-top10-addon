@@ -78,7 +78,7 @@ UA = "nuvio-top10-addon/4.1 (+https://github.com)"
 TMDB = "https://api.themoviedb.org/3"
 CINEMETA = "https://v3-cinemeta.strem.io"
 
-POSTER_W, POSTER_H = 600, 900          # 2:3 card
+POSTER_W, POSTER_H = 680, 1020          # 2:3 card
 WIDE_W, WIDE_H = 1280, 720             # 16:9 card
 BG_W, BG_H = 1920, 1080                # plain backdrop (hero / expanded focus)
 NUM_FILL = (24, 24, 24)
@@ -731,23 +731,24 @@ def paste_poster(base: Image.Image, poster: Image.Image, x: int, y: int, w: int,
     base.alpha_composite(shadow.filter(ImageFilter.GaussianBlur(18)))
     base.alpha_composite(p, (x, y))
 
+
 def render_poster_card(poster: Image.Image, rank: int) -> Image.Image:
-    """Large rounded portrait poster with giant visible silver-glass ranking."""
+    """Large vertical poster with a separate silver-glass ranking."""
 
     W, H = POSTER_W, POSTER_H
     base = Image.new("RGBA", (W, H), (10, 10, 12, 255))
 
     # --------------------------------------------------
-    # POSTER: larger vertical 2:3 format
+    # POSTER: enlarged, vertical, on the right
     # --------------------------------------------------
-    poster_w, poster_h = 480, 720
-    poster_x = 110
+    poster_x = 145
+    poster_w = 525
+    poster_h = 788
     poster_y = (H - poster_h) // 2
-    radius = 22
+    radius = 24
 
     p = cover(poster, poster_w, poster_h).convert("RGBA")
 
-    # Real rounded corners on the poster itself
     poster_mask = Image.new("L", (poster_w, poster_h), 0)
     ImageDraw.Draw(poster_mask).rounded_rectangle(
         (0, 0, poster_w - 1, poster_h - 1),
@@ -756,52 +757,96 @@ def render_poster_card(poster: Image.Image, rank: int) -> Image.Image:
     )
     p.putalpha(poster_mask)
 
-    # Soft silver halo, not a thick grey frame
+    # Soft silver halo
     halo_mask = Image.new("L", (W, H), 0)
     ImageDraw.Draw(halo_mask).rounded_rectangle(
         (poster_x - 3, poster_y - 3,
          poster_x + poster_w + 3, poster_y + poster_h + 3),
         radius=radius + 3,
-        outline=210,
+        outline=220,
         width=4
     )
 
-    poster_halo = Image.new("RGBA", (W, H), (205, 210, 218, 0))
-    poster_halo.putalpha(halo_mask.filter(ImageFilter.GaussianBlur(13)))
+    poster_halo = Image.new("RGBA", (W, H), (190, 198, 210, 0))
+    poster_halo.putalpha(
+        halo_mask.filter(ImageFilter.GaussianBlur(14))
+    )
     base.alpha_composite(poster_halo)
 
-    # Poster image
     base.alpha_composite(p, (poster_x, poster_y))
 
-    # Very fine silver edge
+    # Fine silver edge
     ImageDraw.Draw(base).rounded_rectangle(
         (poster_x, poster_y,
          poster_x + poster_w - 1, poster_y + poster_h - 1),
         radius=radius,
-        outline=(205, 211, 220, 175),
+        outline=(175, 185, 199, 190),
         width=2
     )
 
     # --------------------------------------------------
-    # RANKING: giant hollow number, drawn IN FRONT
-    # No plaque, no square, no opaque background.
+    # RANKING: independent left column
     # --------------------------------------------------
     text = str(rank)
+    stroke = 6
 
-    # Reserve enough room for the complete numeral and its outline
-    f = font_for(text, 550, 740)
-    l, t, r, b = f.getbbox(text)
+    f = font_for(text, poster_x - 24, H - 200)
+
+    l, t, r, b = f.getbbox(text, stroke_width=stroke)
     tw, th = r - l, b - t
 
-    stroke = max(8, round(th * 0.025))
-
-    # Keep the entire outline inside the card
-    nx = stroke + 5 - l
+    # Center the complete number inside the left column
+    nx = (poster_x - tw) // 2 - l
     ny = (H - th) // 2 - t
 
-    # Create the outline mask for the silver halo
-    number_mask = Image.new("L", (W, H), 0)
-    ImageDraw.Draw(number_mask).text(
+    # Full number silhouette
+    full_mask = Image.new("L", (W, H), 0)
+    ImageDraw.Draw(full_mask).text(
+        (nx, ny),
+        text,
+        font=f,
+        fill=255,
+        stroke_width=stroke,
+        stroke_fill=255
+    )
+
+    # Soft silver glow
+    number_glow = Image.new("RGBA", (W, H), (185, 195, 210, 0))
+    number_glow.putalpha(
+        full_mask.filter(ImageFilter.GaussianBlur(13))
+    )
+    base.alpha_composite(number_glow)
+
+    # Translucent silver-glass interior
+    fill_mask = Image.new("L", (W, H), 0)
+    ImageDraw.Draw(fill_mask).text(
+        (nx, ny),
+        text,
+        font=f,
+        fill=255
+    )
+
+    glass = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    gd = ImageDraw.Draw(glass)
+
+    for y in range(H):
+        if y < H // 3:
+            color = (205, 213, 225, 125)
+        elif y < (H * 2) // 3:
+            color = (135, 148, 166, 105)
+        else:
+            color = (195, 203, 216, 135)
+
+        gd.line((0, y, W, y), fill=color)
+
+    glass.putalpha(
+        Image.eval(fill_mask, lambda a: int(a * 0.72))
+    )
+    base.alpha_composite(glass)
+
+    # Silver outline, not pure white
+    outline_mask = Image.new("L", (W, H), 0)
+    ImageDraw.Draw(outline_mask).text(
         (nx, ny),
         text,
         font=f,
@@ -810,24 +855,24 @@ def render_poster_card(poster: Image.Image, rank: int) -> Image.Image:
         stroke_fill=255
     )
 
-    # Silver glow around the complete numeral
-    number_halo = Image.new("RGBA", (W, H), (205, 212, 222, 0))
-    number_halo.putalpha(
-        number_mask.filter(ImageFilter.GaussianBlur(10))
-    )
-    base.alpha_composite(number_halo)
+    outline = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    outline.putalpha(outline_mask)
 
-    # Hollow silver glass numeral, no white interior
-    number_layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    ImageDraw.Draw(number_layer).text(
-        (nx, ny),
+    silver_edge = Image.new("RGBA", (W, H), (178, 190, 207, 235))
+    silver_edge.putalpha(outline_mask)
+    base.alpha_composite(silver_edge)
+
+    # Subtle inner silver reflection
+    reflection = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    ImageDraw.Draw(reflection).text(
+        (nx, ny - 1),
         text,
         font=f,
         fill=(0, 0, 0, 0),
-        stroke_width=stroke,
-        stroke_fill=(218, 223, 231, 250)
+        stroke_width=2,
+        stroke_fill=(220, 225, 234, 150)
     )
-    base.alpha_composite(number_layer)
+    base.alpha_composite(reflection)
 
     return base.convert("RGB")
 
