@@ -735,7 +735,7 @@ def paste_poster(base: Image.Image, poster: Image.Image, x: int, y: int, w: int,
 
 
 def load_digit_png(digit_char: str) -> Image.Image | None:
-    """Charge le PNG, retire le fond blanc et convertit le tracé noir en argenté/lumineux."""
+    """Charge 0.png .. 9.png, supprime le fond via le coin (0,0) et garde une base lumineuse."""
     candidates = [
         ROOT / f"{digit_char}.png",
         ROOT / "digits" / f"{digit_char}.png",
@@ -746,16 +746,15 @@ def load_digit_png(digit_char: str) -> Image.Image | None:
     for path in candidates:
         if path.exists():
             im = Image.open(path).convert("RGBA")
+            bg_r, bg_g, bg_b, _ = im.getpixel((0, 0))
             new_data = []
             for r, g, b, a in im.getdata():
-                # Si pixel blanc/clair (le fond) -> transparent
-                if r > 220 and g > 220 and b > 220:
+                if a < 10 or (abs(r - bg_r) < 55 and abs(g - bg_g) < 55 and abs(b - bg_b) < 55):
                     new_data.append((0, 0, 0, 0))
                 else:
-                    # Inverse la luminosité du chiffre pour qu'il soit clair/argenté sur fond noir
                     lum = int(0.299 * r + 0.587 * g + 0.114 * b)
-                    val = max(160, 255 - lum)
-                    new_data.append((val, val, val, a))
+                    val = max(175, 255 - lum)
+                    new_data.append((val, val, val, 255))
             im.putdata(new_data)
             return im
     return None
@@ -788,40 +787,6 @@ def build_rank_image(rank: int, target_h: int) -> Image.Image | None:
         cur_x += i.width - overlap_10
     return combined
 
-def apply_poster_glass_effect(
-    digit_img: Image.Image,
-    poster: Image.Image,
-    accent_color: tuple[int, int, int],
-) -> Image.Image:
-    """Remplit l'intérieur du chiffre avec l'affiche floutée + reflets façon verre 3D."""
-    w, h = digit_img.size
-    alpha = digit_img.split()[3]
-
-    # 1. Texture du poster agrandie et floutée
-    poster_bg = cover(poster, w, h).convert("RGBA")
-    poster_bg = poster_bg.filter(ImageFilter.GaussianBlur(radius=14))
-
-    # 2. Légère teinte d'accent pour garder du peps
-    tint_layer = Image.new("RGBA", (w, h), (*accent_color, 95))
-    poster_bg = Image.alpha_composite(poster_bg, tint_layer)
-
-    # 3. Conserver le relief/reflet du PNG d'origine
-    r, g, b, _ = digit_img.split()
-    digit_rgb = Image.merge("RGB", (r, g, b))
-    p_rgb = poster_bg.convert("RGB")
-    blended_rgb = Image.blend(p_rgb, ImageChops.hard_light(p_rgb, digit_rgb), 0.45)
-
-    # 4. Fin contour lumineux façon verre sur les bords
-    edges = alpha.filter(ImageFilter.FIND_EDGES).filter(ImageFilter.GaussianBlur(radius=1))
-    tr, tg, tb = accent_color
-    rim_color = (min(255, tr + 110), min(255, tg + 110), min(255, tb + 110))
-    rim_layer = Image.new("RGB", (w, h), rim_color)
-    final_rgb = Image.composite(rim_layer, blended_rgb, edges)
-
-    # 5. Découpage strict selon la forme du chiffre
-    fr, fg, fb = final_rgb.split()
-    return Image.merge("RGBA", (fr, fg, fb, alpha))
-
 
 def extract_accent_color(poster: Image.Image) -> tuple[int, int, int]:
     """Extrait la couleur la plus vibrante/dominante du poster."""
@@ -839,7 +804,51 @@ def extract_accent_color(poster: Image.Image) -> tuple[int, int, int]:
     return best_color
 
 
+def apply_poster_glass_effect(
+    digit_img: Image.Image,
+    poster: Image.Image,
+    accent_color: tuple[int, int, int],
+) -> Image.Image:
+    """Remplit le chiffre avec l'affiche floutée lumineuse, un reflet diagonal et un double contour verre."""
+    from PIL import ImageEnhance
+
+    w, h = digit_img.size
+    alpha = digit_img.split()[3]
+
+    # 1. Texture du poster floutée et rehaussée
+    p_rgb = cover(poster, w, h).convert("RGB").filter(ImageFilter.GaussianBlur(radius=6))
+    p_rgb = ImageEnhance.Brightness(p_rgb).enhance(1.18)
+    p_rgb = ImageEnhance.Contrast(p_rgb).enhance(1.15)
+    p_rgb = ImageEnhance.Color(p_rgb).enhance(1.25)
+
+    # 2. Légère harmonisation avec la couleur d'accent
+    tint_layer = Image.new("RGB", (w, h), accent_color)
+    p_rgb = Image.blend(p_rgb, tint_layer, 0.20)
+
+    # 3. Reflet vitré diagonal en haut à gauche
+    gloss = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    ImageDraw.Draw(gloss).polygon([(0, 0), (w, 0), (0, int(h * 0.55))], fill=(255, 255, 255, 60))
+    gloss = gloss.filter(ImageFilter.GaussianBlur(radius=12))
+    p_rgba = Image.alpha_composite(p_rgb.convert("RGBA"), gloss)
+
+    # 4. Double contour lumineux façon verre épais
+    dilated = alpha.filter(ImageFilter.MaxFilter(5))
+    inner_edge = ImageChops.subtract(dilated, alpha).filter(ImageFilter.GaussianBlur(radius=1))
+    edges = alpha.filter(ImageFilter.FIND_EDGES).filter(ImageFilter.GaussianBlur(radius=1))
+    combined_edge = ImageChops.lighter(inner_edge, edges)
+
+    tr, tg, tb = accent_color
+    rim_color = (min(255, tr + 150), min(255, tg + 150), min(255, tb + 150), 235)
+    rim_layer = Image.new("RGBA", (w, h), rim_color)
+    final_rgba = Image.composite(rim_layer, p_rgba, combined_edge)
+
+    # 5. Découpage strict selon le masque du chiffre
+    fr, fg, fb, _ = final_rgba.split()
+    return Image.merge("RGBA", (fr, fg, fb, alpha))
+
+
 def render_poster_card(poster: Image.Image, rank: int) -> Image.Image:
+    """Assemble la carte finale : halo, chiffre verre assorti et poster arrondi."""
     W, H = POSTER_W, POSTER_H
     base = Image.new("RGBA", (W, H), (4, 5, 8, 255))
 
@@ -854,15 +863,14 @@ def render_poster_card(poster: Image.Image, rank: int) -> Image.Image:
 
     tr, tg, tb = extract_accent_color(poster)
 
-    # 1. Halo lumineux (Glow)
-    bleed = 46
+    # 1. Halo lumineux (Glow) autour du poster
     glow_layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     ImageDraw.Draw(glow_layer).rounded_rectangle(
         (poster_x - 10, poster_y - 10, poster_x + poster_w + 10, poster_y + poster_h + 10),
         radius=radius + 10,
         fill=(tr, tg, tb, 165),
     )
-    base.alpha_composite(glow_layer.filter(ImageFilter.GaussianBlur(bleed)))
+    base.alpha_composite(glow_layer.filter(ImageFilter.GaussianBlur(46)))
 
     glow_tight = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     ImageDraw.Draw(glow_tight).rounded_rectangle(
@@ -872,7 +880,7 @@ def render_poster_card(poster: Image.Image, rank: int) -> Image.Image:
     )
     base.alpha_composite(glow_tight.filter(ImageFilter.GaussianBlur(14)))
 
-    # 2. Chiffre PNG avec effet verre flouté tiré de l'affiche
+    # 2. Chiffre PNG avec texture verre du poster
     target_h = int(poster_h * 0.78)
     digit_img = build_rank_image(rank, target_h)
 
@@ -889,22 +897,20 @@ def render_poster_card(poster: Image.Image, rank: int) -> Image.Image:
         nx = max(12, poster_x - digit_img.width + overlap_px)
         ny = poster_y + (poster_h - digit_img.height) // 2
 
-        tinted = apply_poster_glass_effect(digit_img, poster, (tr, tg, tb))
+        styled_digit = apply_poster_glass_effect(digit_img, poster, (tr, tg, tb))
+        d_alpha = styled_digit.split()[3]
 
         digit_glow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-        d_alpha = tinted.split()[3]
-        solid_color = Image.new("RGBA", tinted.size, (tr, tg, tb, 130))
-        digit_glow.paste(solid_color, (nx, ny), d_alpha)
+        digit_glow.paste(Image.new("RGBA", styled_digit.size, (tr, tg, tb, 130)), (nx, ny), d_alpha)
         base.alpha_composite(digit_glow.filter(ImageFilter.GaussianBlur(22)))
 
         shadow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-        solid_black = Image.new("RGBA", tinted.size, (0, 0, 0, 180))
-        shadow.paste(solid_black, (nx + 6, ny + 8), d_alpha)
+        shadow.paste(Image.new("RGBA", styled_digit.size, (0, 0, 0, 180)), (nx + 6, ny + 8), d_alpha)
         base.alpha_composite(shadow.filter(ImageFilter.GaussianBlur(10)))
 
-        base.alpha_composite(tinted, (nx, ny))
+        base.alpha_composite(styled_digit, (nx, ny))
 
-    # 3. Affiche arrondie + fine bordure lumineuse
+    # 3. Affiche arrondie + bordure lumineuse
     p_resized = cover(poster, poster_w, poster_h).convert("RGBA")
     mask = Image.new("L", (poster_w, poster_h), 0)
     ImageDraw.Draw(mask).rounded_rectangle(
