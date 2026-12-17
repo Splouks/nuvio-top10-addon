@@ -735,7 +735,7 @@ def paste_poster(base: Image.Image, poster: Image.Image, x: int, y: int, w: int,
 
 
 def load_digit_png(digit_char: str) -> Image.Image | None:
-    """Cherche 0.png .. 9.png dans la racine du repo ou les sous-dossiers courants."""
+    """Charge le PNG, retire le fond blanc et convertit le tracé noir en argenté/lumineux."""
     candidates = [
         ROOT / f"{digit_char}.png",
         ROOT / "digits" / f"{digit_char}.png",
@@ -745,7 +745,19 @@ def load_digit_png(digit_char: str) -> Image.Image | None:
     ]
     for path in candidates:
         if path.exists():
-            return Image.open(path).convert("RGBA")
+            im = Image.open(path).convert("RGBA")
+            new_data = []
+            for r, g, b, a in im.getdata():
+                # Si pixel blanc/clair (le fond) -> transparent
+                if r > 220 and g > 220 and b > 220:
+                    new_data.append((0, 0, 0, 0))
+                else:
+                    # Inverse la luminosité du chiffre pour qu'il soit clair/argenté sur fond noir
+                    lum = int(0.299 * r + 0.587 * g + 0.114 * b)
+                    val = max(160, 255 - lum)
+                    new_data.append((val, val, val, a))
+            im.putdata(new_data)
+            return im
     return None
 
 
