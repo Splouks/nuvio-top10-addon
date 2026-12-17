@@ -51,7 +51,7 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageStat
+from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageStat, ImageChops
 
 ROOT = Path(__file__).resolve().parent
 DIST = ROOT / "dist"
