@@ -977,7 +977,7 @@ def main() -> int:
     now = dt.datetime.now(dt.timezone.utc)
     manifest = {
         "id": "community.top10today",
-        "version": f"1.{now.strftime('%Y%m%d')}.{now.strftime('%H%M')}",
+        "version": f"1.{now.strftime('%Y%m%d')}.{int(now.strftime('%H%M'))}",
         "name": "Top 10 Today",
         "description": f"The {TOP_N} most-watched movies and series in the world right now"
                        f"{' and on streaming in ' + REGION_NAME if any('-' + rg in c['id'] for c in catalogs) else ''}"
