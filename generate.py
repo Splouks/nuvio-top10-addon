@@ -732,110 +732,60 @@ def paste_poster(base: Image.Image, poster: Image.Image, x: int, y: int, w: int,
     base.alpha_composite(p, (x, y))
 
 
+
 def render_poster_card(poster: Image.Image, rank: int) -> Image.Image:
-    """Large vertical poster with a separate silver-glass ranking."""
+    """Large portrait poster with oversized silver-glass ranking."""
 
     W, H = POSTER_W, POSTER_H
     base = Image.new("RGBA", (W, H), (10, 10, 12, 255))
 
-    # --------------------------------------------------
-    # POSTER: enlarged, vertical, on the right
-    # --------------------------------------------------
-    poster_x = 145
-    poster_w = 525
-    poster_h = 788
-    poster_y = (H - poster_h) // 2
-    radius = 24
-
-    p = cover(poster, poster_w, poster_h).convert("RGBA")
-
-    poster_mask = Image.new("L", (poster_w, poster_h), 0)
-    ImageDraw.Draw(poster_mask).rounded_rectangle(
-        (0, 0, poster_w - 1, poster_h - 1),
-        radius=radius,
-        fill=255
-    )
-    p.putalpha(poster_mask)
-
-    # Soft silver halo
-    halo_mask = Image.new("L", (W, H), 0)
-    ImageDraw.Draw(halo_mask).rounded_rectangle(
-        (poster_x - 3, poster_y - 3,
-         poster_x + poster_w + 3, poster_y + poster_h + 3),
-        radius=radius + 3,
-        outline=220,
-        width=4
-    )
-
-    poster_halo = Image.new("RGBA", (W, H), (190, 198, 210, 0))
-    poster_halo.putalpha(
-        halo_mask.filter(ImageFilter.GaussianBlur(14))
-    )
-    base.alpha_composite(poster_halo)
-
-    base.alpha_composite(p, (poster_x, poster_y))
-
-    # Fine silver edge
-    ImageDraw.Draw(base).rounded_rectangle(
-        (poster_x, poster_y,
-         poster_x + poster_w - 1, poster_y + poster_h - 1),
-        radius=radius,
-        outline=(175, 185, 199, 190),
-        width=2
-    )
-
-    # --------------------------------------------------
-    # RANKING: independent left column
-    # --------------------------------------------------
     text = str(rank)
-    stroke = 6
 
-    f = font_for(text, poster_x - 24, H - 200)
+    # --------------------------------------------------
+    # RANKING: oversized, behind the poster
+    # --------------------------------------------------
+    f = font_for(text, 600, 900)
+    stroke = 7
 
     l, t, r, b = f.getbbox(text, stroke_width=stroke)
-    tw, th = r - l, b - t
+    th = b - t
 
-    # Center the complete number inside the left column
-    nx = (poster_x - tw) // 2 - l
+    # Position the number so it extends behind the poster
+    nx = 8 - l
     ny = (H - th) // 2 - t
 
-    # Full number silhouette
-    full_mask = Image.new("L", (W, H), 0)
-    ImageDraw.Draw(full_mask).text(
-        (nx, ny),
-        text,
-        font=f,
-        fill=255,
-        stroke_width=stroke,
-        stroke_fill=255
-    )
-
-    # Soft silver glow
-    number_glow = Image.new("RGBA", (W, H), (185, 195, 210, 0))
-    number_glow.putalpha(
-        full_mask.filter(ImageFilter.GaussianBlur(13))
-    )
-    base.alpha_composite(number_glow)
-
-    # Translucent silver-glass interior
+    # Number silhouette
     fill_mask = Image.new("L", (W, H), 0)
     ImageDraw.Draw(fill_mask).text(
-        (nx, ny),
-        text,
-        font=f,
-        fill=255
+        (nx, ny), text, font=f, fill=255
     )
 
+    # Silver outline mask
+    outline_mask = Image.new("L", (W, H), 0)
+    ImageDraw.Draw(outline_mask).text(
+        (nx, ny), text, font=f,
+        fill=0, stroke_width=stroke, stroke_fill=255
+    )
+
+    # Combined mask for the outer glow
+    glow_mask = Image.new("L", (W, H), 0)
+    glow_mask = ImageChops.lighter(fill_mask, outline_mask)
+
+    glow = Image.new("RGBA", (W, H), (185, 195, 210, 0))
+    glow.putalpha(glow_mask.filter(ImageFilter.GaussianBlur(16)))
+    base.alpha_composite(glow)
+
+    # Silver glass gradient
     glass = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     gd = ImageDraw.Draw(glass)
 
     for y in range(H):
-        if y < H // 3:
-            color = (205, 213, 225, 125)
-        elif y < (H * 2) // 3:
-            color = (135, 148, 166, 105)
+        if y < H * 0.30:
+            color = (225, 230, 238, 150)
+        elif y < H * 0.65:
+            color = (125, 140, 160, 115)
         else:
-            color = (195, 203, 216, 135)
+            color = (205, 213, 225, 145)
 
         gd.line((0, y, W, y), fill=color)
 
@@ -844,37 +794,63 @@ def render_poster_card(poster: Image.Image, rank: int) -> Image.Image:
     )
     base.alpha_composite(glass)
 
-    # Silver outline, not pure white
-    outline_mask = Image.new("L", (W, H), 0)
-    ImageDraw.Draw(outline_mask).text(
-        (nx, ny),
-        text,
-        font=f,
-        fill=0,
-        stroke_width=stroke,
-        stroke_fill=255
-    )
+    # Metallic silver outline
+    edge = Image.new("RGBA", (W, H), (170, 183, 201, 0))
+    edge.putalpha(outline_mask)
+    base.alpha_composite(edge)
 
-    outline = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    outline.putalpha(outline_mask)
-
-    silver_edge = Image.new("RGBA", (W, H), (178, 190, 207, 235))
-    silver_edge.putalpha(outline_mask)
-    base.alpha_composite(silver_edge)
-
-    # Subtle inner silver reflection
+    # Fine luminous reflection
     reflection = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     ImageDraw.Draw(reflection).text(
-        (nx, ny - 1),
-        text,
-        font=f,
+        (nx, ny - 1), text, font=f,
         fill=(0, 0, 0, 0),
         stroke_width=2,
-        stroke_fill=(220, 225, 234, 150)
+        stroke_fill=(225, 230, 238, 135)
     )
     base.alpha_composite(reflection)
 
+    # --------------------------------------------------
+    # POSTER: drawn LAST, in front of the number
+    # --------------------------------------------------
+    poster_w, poster_h = 525, 788
+    poster_x = 145
+    poster_y = (H - poster_h) // 2
+    radius = 24
+
+    p = cover(poster, poster_w, poster_h).convert("RGBA")
+
+    mask = Image.new("L", (poster_w, poster_h), 0)
+    ImageDraw.Draw(mask).rounded_rectangle(
+        (0, 0, poster_w - 1, poster_h - 1),
+        radius=radius, fill=255
+    )
+    p.putalpha(mask)
+
+    halo_mask = Image.new("L", (W, H), 0)
+    ImageDraw.Draw(halo_mask).rounded_rectangle(
+        (poster_x - 3, poster_y - 3,
+         poster_x + poster_w + 3, poster_y + poster_h + 3),
+        radius=radius + 3,
+        outline=210,
+        width=4
+    )
+
+    halo = Image.new("RGBA", (W, H), (190, 198, 210, 0))
+    halo.putalpha(halo_mask.filter(ImageFilter.GaussianBlur(14)))
+    base.alpha_composite(halo)
+
+    base.alpha_composite(p, (poster_x, poster_y))
+
+    ImageDraw.Draw(base).rounded_rectangle(
+        (poster_x, poster_y,
+         poster_x + poster_w - 1, poster_y + poster_h - 1),
+        radius=radius,
+        outline=(175, 185, 199, 190),
+        width=2
+    )
+
     return base.convert("RGB")
+
 
 
 def render_wide_card(poster: Image.Image, backdrop: Image.Image | None, logo: Image.Image | None,
