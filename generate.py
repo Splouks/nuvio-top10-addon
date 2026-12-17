@@ -733,18 +733,17 @@ def paste_poster(base: Image.Image, poster: Image.Image, x: int, y: int, w: int,
 
 
 def render_poster_card(poster: Image.Image, rank: int) -> Image.Image:
-    """Affiche verticale (2:3, coins bien arrondis) avec GRAND chiffre pleine hauteur
-    en verre argenté fumé (0% recouvert) et double halo lumineux."""
+    """Même disposition validée, finition verre fumé opaque pour les chiffres
+    (sans bande au milieu, moins blancs) et effet vitré avec profondeur sur l'affiche."""
 
     W, H = POSTER_W, POSTER_H  # 680 x 1020
-    # Fond sombre très propre (identique au thème Nuvio/Stremio)
     base = Image.new("RGBA", (W, H), (6, 7, 10, 255))
 
     text = str(rank)
     is_double = len(text) > 1
 
     # --------------------------------------------------
-    # 1. AFFICHE VERTICALE GRANDE, COINS BIEN ARRONDIS
+    # 1. MÊMES DIMENSIONS VALIDÉES
     # --------------------------------------------------
     poster_w = 430 if not is_double else 390
     poster_h = round(poster_w * 1.5)  # 645px (ou 585px) -> portrait 2:3 strict
@@ -754,21 +753,18 @@ def render_poster_card(poster: Image.Image, rank: int) -> Image.Image:
     radius = 34
 
     # --------------------------------------------------
-    # 2. CHIFFRE MASSIF PLEINE HAUTEUR (0% RECOUVERT)
+    # 2. CHIFFRE PLEINE HAUTEUR — VERRE FUMÉ OPAQUE (SANS BANDE)
     # --------------------------------------------------
     margin_left = 10
     gap = 18
-    num_area_w = poster_x - margin_left - gap  # ~208px libres pour 1..9
-    target_h = int(poster_h * 0.96)            # Même hauteur que l'affiche !
+    num_area_w = poster_x - margin_left - gap
+    target_h = int(poster_h * 0.96)
 
-    # On rend le chiffre dans une grande police puis on ajuste SA HAUTEUR exactement
-    # à la hauteur de l'affiche (sans qu'il soit rapetissé par la largeur)
     f = ImageFont.truetype(str(FONT), target_h)
-    stroke = max(6, round(target_h * 0.024))
+    stroke = max(4, round(target_h * 0.014))  # Contour plus fin et moins blanc
     l, t, r, b = f.getbbox(text, stroke_width=stroke)
     raw_w, raw_h = max(1, r - l), max(1, b - t)
 
-    # Rendu haute résolution du chiffre brut
     tmp_fill = Image.new("L", (raw_w + 20, raw_h + 20), 0)
     ImageDraw.Draw(tmp_fill).text((10 - l, 10 - t), text, font=f, fill=255)
 
@@ -777,8 +773,6 @@ def render_poster_card(poster: Image.Image, rank: int) -> Image.Image:
         (10 - l, 10 - t), text, font=f, fill=0, stroke_width=stroke, stroke_fill=255
     )
 
-    # Si le chiffre est trop large pour la colonne, on resserre UNIQUEMENT la largeur
-    # pour qu'il garde 100% de la hauteur de l'affiche !
     fit_w = min(raw_w + 20, num_area_w)
     fill_crop = tmp_fill.resize((fit_w, target_h), Image.LANCZOS)
     out_crop = tmp_out.resize((fit_w, target_h), Image.LANCZOS)
@@ -792,58 +786,78 @@ def render_poster_card(poster: Image.Image, rank: int) -> Image.Image:
     outline_mask = Image.new("L", (W, H), 0)
     outline_mask.paste(out_crop, (nx, ny))
 
-    # Halo lumineux derrière le chiffre
+    # Halo doux et discret (moins blanc/éblouissant)
     num_glow_mask = ImageChops.lighter(fill_mask, outline_mask).filter(
-        ImageFilter.GaussianBlur(20)
+        ImageFilter.GaussianBlur(18)
     )
-    num_glow = Image.new("RGBA", (W, H), (230, 238, 255, 0))
-    num_glow.putalpha(Image.eval(num_glow_mask, lambda a: int(a * 0.50)))
+    num_glow = Image.new("RGBA", (W, H), (165, 175, 195, 0))
+    num_glow.putalpha(Image.eval(num_glow_mask, lambda a: int(a * 0.28)))
     base.alpha_composite(num_glow)
 
-    # Dégradé verre argenté fumé très opaque
+    # Dégradé continu verre fumé opaque (AUCUNE bande claire au milieu)
     glass = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     gd = ImageDraw.Draw(glass)
     for y in range(ny, ny + target_h):
         p = (y - ny) / max(1, target_h - 1)
-        if p < 0.16:
-            k = p / 0.16
-            r_c, g_c, b_c = int(250 - 110 * k), int(252 - 108 * k), int(255 - 102 * k)
-            a_c = 252
-        elif p < 0.48:
-            k = (p - 0.16) / 0.32
-            r_c, g_c, b_c = int(140 - 92 * k), int(144 - 94 * k), int(153 - 95 * k)
-            a_c = 248
-        elif p < 0.55:
-            r_c, g_c, b_c = 140, 148, 162
-            a_c = 245
-        elif p < 0.82:
-            k = (p - 0.55) / 0.27
-            r_c, g_c, b_c = int(48 + 58 * k), int(52 + 58 * k), int(60 + 62 * k)
-            a_c = 248
-        else:
-            k = (p - 0.82) / 0.18
-            r_c, g_c, b_c = int(106 + 138 * k), int(110 + 136 * k), int(122 + 130 * k)
-            a_c = 252
+        # Courbe lisse du gris argenté fumé (haut) vers l'anthracite profond (bas)
+        c_base = 115 * ((1.0 - p) ** 1.45) + 22
+        r_c = int(c_base)
+        g_c = int(c_base + 3)
+        b_c = int(c_base + 9)
+        a_c = int(242 - 12 * (1.0 - abs(2.0 * p - 1.0)))  # Très opaque (230..242)
         gd.line((0, y, W, y), fill=(r_c, g_c, b_c, a_c))
 
     glass.putalpha(ImageChops.multiply(glass.split()[3], fill_mask))
     base.alpha_composite(glass)
 
-    # Contour chromé brillant net
-    edge_outer = Image.new("RGBA", (W, H), (235, 242, 255, 0))
-    edge_outer.putalpha(Image.eval(outline_mask, lambda a: int(a * 0.98)))
+    # Fine arête argentée fumée (plus sobre et réaliste)
+    edge_outer = Image.new("RGBA", (W, H), (195, 204, 220, 0))
+    edge_outer.putalpha(Image.eval(outline_mask, lambda a: int(a * 0.72)))
     base.alpha_composite(edge_outer)
 
     # --------------------------------------------------
-    # 3. AFFICHE VERTICALE + DOUBLE HALO LUMINEUX
+    # 3. AFFICHE VERTICALE — EFFET VERRE OPAQUE & PROFONDEUR
     # --------------------------------------------------
     p = cover(poster, poster_w, poster_h).convert("RGBA")
+
+    # Vignettage interne léger pour créer de la profondeur sur les bords
+    vig = Image.new("L", (poster_w, poster_h), 0)
+    vd = ImageDraw.Draw(vig)
+    vd.rounded_rectangle(
+        (0, 0, poster_w - 1, poster_h - 1), radius=radius, outline=255, width=26
+    )
+    vig = vig.filter(ImageFilter.GaussianBlur(18))
+    vig_layer = Image.new("RGBA", (poster_w, poster_h), (4, 6, 12, 0))
+    vig_layer.putalpha(Image.eval(vig, lambda a: int(a * 0.48)))
+    p.alpha_composite(vig_layer)
+
+    # Reflet vitré diagonal subtil sur le haut gauche (effet plaque de verre)
+    sheen = Image.new("RGBA", (poster_w, poster_h), (0, 0, 0, 0))
+    sd = ImageDraw.Draw(sheen)
+    sd.polygon(
+        [
+            (0, 0),
+            (int(poster_w * 0.72), 0),
+            (int(poster_w * 0.24), poster_h),
+            (0, poster_h),
+        ],
+        fill=(225, 235, 255, 24),
+    )
+    sheen = sheen.filter(ImageFilter.GaussianBlur(28))
+    p.alpha_composite(sheen)
+
+    # Fine teinte fumée uniforme pour fondre l'affiche dans l'effet verre
+    tint = Image.new("RGBA", (poster_w, poster_h), (12, 16, 26, 22))
+    p.alpha_composite(tint)
+
+    # Masque aux coins arrondis
     mask = Image.new("L", (poster_w, poster_h), 0)
     ImageDraw.Draw(mask).rounded_rectangle(
         (0, 0, poster_w - 1, poster_h - 1), radius=radius, fill=255
     )
     p.putalpha(mask)
 
+    # Double halo doux autour de l'affiche
     halo_wide_mask = Image.new("L", (W, H), 0)
     ImageDraw.Draw(halo_wide_mask).rounded_rectangle(
         (poster_x - 6, poster_y - 6, poster_x + poster_w + 6, poster_y + poster_h + 6),
@@ -851,9 +865,9 @@ def render_poster_card(poster: Image.Image, rank: int) -> Image.Image:
         outline=255,
         width=12,
     )
-    halo_wide = Image.new("RGBA", (W, H), (235, 242, 255, 0))
+    halo_wide = Image.new("RGBA", (W, H), (185, 196, 218, 0))
     halo_wide.putalpha(
-        Image.eval(halo_wide_mask.filter(ImageFilter.GaussianBlur(22)), lambda a: int(a * 0.72))
+        Image.eval(halo_wide_mask.filter(ImageFilter.GaussianBlur(22)), lambda a: int(a * 0.42))
     )
     base.alpha_composite(halo_wide)
 
@@ -862,25 +876,31 @@ def render_poster_card(poster: Image.Image, rank: int) -> Image.Image:
         (poster_x - 2, poster_y - 2, poster_x + poster_w + 2, poster_y + poster_h + 2),
         radius=radius + 2,
         outline=255,
-        width=5,
+        width=4,
     )
-    halo_tight = Image.new("RGBA", (W, H), (255, 255, 255, 0))
+    halo_tight = Image.new("RGBA", (W, H), (220, 228, 244, 0))
     halo_tight.putalpha(
-        Image.eval(halo_tight_mask.filter(ImageFilter.GaussianBlur(7)), lambda a: int(a * 0.85))
+        Image.eval(halo_tight_mask.filter(ImageFilter.GaussianBlur(6)), lambda a: int(a * 0.55))
     )
     base.alpha_composite(halo_tight)
 
     base.alpha_composite(p, (poster_x, poster_y))
 
+    # Bordure chromée fumée + fin biseau intérieur (reflet de tranche de verre)
+    ImageDraw.Draw(base).rounded_rectangle(
+        (poster_x + 1, poster_y + 1, poster_x + poster_w - 2, poster_y + poster_h - 2),
+        radius=max(1, radius - 1),
+        outline=(255, 255, 255, 58),
+        width=2,
+    )
     ImageDraw.Draw(base).rounded_rectangle(
         (poster_x, poster_y, poster_x + poster_w - 1, poster_y + poster_h - 1),
         radius=radius,
-        outline=(240, 245, 255, 230),
+        outline=(195, 206, 225, 165),
         width=2,
     )
 
     return base.convert("RGB")
-
 
 
 def render_wide_card(poster: Image.Image, backdrop: Image.Image | None, logo: Image.Image | None,
