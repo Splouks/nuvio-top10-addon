@@ -848,86 +848,24 @@ def apply_poster_glass_effect(
 
 
 def render_poster_card(poster: Image.Image, rank: int) -> Image.Image:
-    """Assemble la carte finale : halo, chiffre verre assorti à gauche et poster pleine hauteur arrondi à droite."""
+    """Carte 2:3 (680x1020) : grand chiffre via police ArchivoBlack à gauche, affiche à droite, sans recadrage."""
     W, H = POSTER_W, POSTER_H
-    base = Image.new("RGBA", (W, H), (4, 5, 8, 255))
+    base = Image.new("RGBA", (W, H), (14, 14, 14, 255))
 
     is_double = rank >= 10
-    margin_v = 20
-    poster_h = H - (margin_v * 2)          # affiche pleine hauteur (980 px)
-    poster_w = round(poster_h * (2 / 3))   # ratio 2:3 conservé (653 px)
-    radius = 30
-
-    margin_right = 20
+    margin_right = 16
+    gap = 12
+    poster_w = 400 if not is_double else 350
+    poster_h = round(poster_w * 1.50)
     poster_x = W - poster_w - margin_right
-    poster_y = margin_v
+    poster_y = (H - poster_h) // 2
 
-    tr, tg, tb = extract_accent_color(poster)
+    # 1. Affiche pleine (ratio 2:3) à droite
+    paste_poster(base, poster, poster_x, poster_y, poster_w, poster_h)
 
-    # 1. Halo lumineux (Glow) autour du poster
-    glow_layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    ImageDraw.Draw(glow_layer).rounded_rectangle(
-        (poster_x - 10, poster_y - 10, poster_x + poster_w + 10, poster_y + poster_h + 10),
-        radius=radius + 10,
-        fill=(tr, tg, tb, 165),
-    )
-    base.alpha_composite(glow_layer.filter(ImageFilter.GaussianBlur(46)))
-
-    glow_tight = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    ImageDraw.Draw(glow_tight).rounded_rectangle(
-        (poster_x - 2, poster_y - 2, poster_x + poster_w + 2, poster_y + poster_h + 2),
-        radius=radius + 2,
-        fill=(tr, tg, tb, 190),
-    )
-    base.alpha_composite(glow_tight.filter(ImageFilter.GaussianBlur(14)))
-
-    # 2. Chiffre PNG avec texture verre du poster (placé à gauche, sans chevauchement)
-    target_h = int(poster_h * 0.78)
-    digit_img = build_rank_image(rank, target_h)
-
-    if digit_img is not None:
-        gap = 16  # espace net entre le chiffre et l'affiche
-        max_digit_w = poster_x - gap - 12
-        if digit_img.width > max_digit_w:
-            scale = max_digit_w / digit_img.width
-            digit_img = digit_img.resize(
-                (max(1, round(digit_img.width * scale)), max(1, round(digit_img.height * scale))),
-                Image.Resampling.LANCZOS,
-            )
-
-        nx = max(12, poster_x - digit_img.width - gap)
-        ny = poster_y + (poster_h - digit_img.height) // 2
-
-        styled_digit = apply_poster_glass_effect(digit_img, poster, (tr, tg, tb))
-        d_alpha = styled_digit.split()[3]
-
-        digit_glow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-        digit_glow.paste(Image.new("RGBA", styled_digit.size, (tr, tg, tb, 130)), (nx, ny), d_alpha)
-        base.alpha_composite(digit_glow.filter(ImageFilter.GaussianBlur(22)))
-
-        shadow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-        shadow.paste(Image.new("RGBA", styled_digit.size, (0, 0, 0, 180)), (nx + 6, ny + 8), d_alpha)
-        base.alpha_composite(shadow.filter(ImageFilter.GaussianBlur(10)))
-
-        base.alpha_composite(styled_digit, (nx, ny))
-
-    # 3. Affiche arrondie + bordure lumineuse
-    p_resized = cover(poster, poster_w, poster_h).convert("RGBA")
-    mask = Image.new("L", (poster_w, poster_h), 0)
-    ImageDraw.Draw(mask).rounded_rectangle(
-        (0, 0, poster_w - 1, poster_h - 1), radius=radius, fill=255
-    )
-    p_resized.putalpha(mask)
-    base.alpha_composite(p_resized, (poster_x, poster_y))
-
-    border_layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    ImageDraw.Draw(border_layer).rounded_rectangle(
-        (poster_x, poster_y, poster_x + poster_w - 1, poster_y + poster_h - 1),
-        radius=radius,
-        outline=(min(255, tr + 55), min(255, tg + 55), min(255, tb + 55), 210),
-        width=2,
-    )
-    base.alpha_composite(border_layer)
+    # 2. Chiffre dessiné par la police à gauche (sans chevaucher l'affiche)
+    text = str(rank)
+    draw_number(base, text, (12, poster_y, poster_x - gap, poster_y + poster_h), "right")
 
     return base.convert("RGB")
 
