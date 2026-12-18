@@ -80,9 +80,9 @@ UA = "nuvio-top10-addon/4.1 (+https://github.com)"
 TMDB = "https://api.themoviedb.org/3"
 CINEMETA = "https://v3-cinemeta.strem.io"
 
-POSTER_W, POSTER_H = 680, 1020          # 2:3 card
-WIDE_W, WIDE_H = 1280, 720             # 16:9 card
-BG_W, BG_H = 1920, 1080                # plain backdrop (hero / expanded focus)
+POSTER_W, POSTER_H = 1000, 1020         # plus large pour le chiffre à gauche + affiche pleine hauteur
+WIDE_W, WIDE_H = 1280, 720              # 16:9 card
+BG_W, BG_H = 1920, 1080                 # plain backdrop (hero / expanded focus)
 NUM_FILL = (24, 24, 24)
 NUM_STROKE = (178, 178, 178)
 
@@ -848,18 +848,19 @@ def apply_poster_glass_effect(
 
 
 def render_poster_card(poster: Image.Image, rank: int) -> Image.Image:
-    """Assemble la carte finale : halo, chiffre verre assorti et poster arrondi."""
+    """Assemble la carte finale : halo, chiffre verre assorti à gauche et poster pleine hauteur arrondi à droite."""
     W, H = POSTER_W, POSTER_H
     base = Image.new("RGBA", (W, H), (4, 5, 8, 255))
 
     is_double = rank >= 10
-    poster_w = 400 if not is_double else 365
-    poster_h = round(poster_w * 1.50)
+    margin_v = 20
+    poster_h = H - (margin_v * 2)          # affiche pleine hauteur (980 px)
+    poster_w = round(poster_h * (2 / 3))   # ratio 2:3 conservé (653 px)
     radius = 30
 
     margin_right = 20
     poster_x = W - poster_w - margin_right
-    poster_y = (H - poster_h) // 2
+    poster_y = margin_v
 
     tr, tg, tb = extract_accent_color(poster)
 
@@ -880,12 +881,13 @@ def render_poster_card(poster: Image.Image, rank: int) -> Image.Image:
     )
     base.alpha_composite(glow_tight.filter(ImageFilter.GaussianBlur(14)))
 
-    # 2. Chiffre PNG avec texture verre du poster
+    # 2. Chiffre PNG avec texture verre du poster (placé à gauche, sans chevauchement)
     target_h = int(poster_h * 0.78)
     digit_img = build_rank_image(rank, target_h)
 
     if digit_img is not None:
-        max_digit_w = poster_x + 15
+        gap = 16  # espace net entre le chiffre et l'affiche
+        max_digit_w = poster_x - gap - 12
         if digit_img.width > max_digit_w:
             scale = max_digit_w / digit_img.width
             digit_img = digit_img.resize(
@@ -893,8 +895,7 @@ def render_poster_card(poster: Image.Image, rank: int) -> Image.Image:
                 Image.Resampling.LANCZOS,
             )
 
-        overlap_px = int(digit_img.width * (0.06 if not is_double else 0.05))
-        nx = max(12, poster_x - digit_img.width + overlap_px)
+        nx = max(12, poster_x - digit_img.width - gap)
         ny = poster_y + (poster_h - digit_img.height) // 2
 
         styled_digit = apply_poster_glass_effect(digit_img, poster, (tr, tg, tb))
