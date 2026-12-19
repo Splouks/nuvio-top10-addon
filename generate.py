@@ -1,3 +1,4 @@
+
 #!/usr/bin/env python3
 """Top 10 Today — a static Stremio/Nuvio catalog addon with Netflix-style ranking artwork.
 
@@ -80,9 +81,9 @@ UA = "nuvio-top10-addon/4.1 (+https://github.com)"
 TMDB = "https://api.themoviedb.org/3"
 CINEMETA = "https://v3-cinemeta.strem.io"
 
-POSTER_W, POSTER_H = 1000, 1020         # plus large pour le chiffre à gauche + affiche pleine hauteur
-WIDE_W, WIDE_H = 1280, 720              # 16:9 card
-BG_W, BG_H = 1920, 1080                 # plain backdrop (hero / expanded focus)
+POSTER_W, POSTER_H = 680, 1020          # 2:3 card
+WIDE_W, WIDE_H = 1280, 720             # 16:9 card
+BG_W, BG_H = 1920, 1080                # plain backdrop (hero / expanded focus)
 NUM_FILL = (24, 24, 24)
 NUM_STROKE = (178, 178, 178)
 
@@ -734,120 +735,6 @@ def paste_poster(base: Image.Image, poster: Image.Image, x: int, y: int, w: int,
     base.alpha_composite(p, (x, y))
 
 
-def load_digit_png(digit_char: str) -> Image.Image | None:
-    """Charge 0.png .. 9.png, supprime le fond via le coin (0,0) et garde une base lumineuse."""
-    candidates = [
-        ROOT / f"{digit_char}.png",
-        ROOT / "digits" / f"{digit_char}.png",
-        ROOT / "assets" / f"{digit_char}.png",
-        ROOT / "images" / f"{digit_char}.png",
-        ROOT / "img" / f"{digit_char}.png",
-    ]
-    for path in candidates:
-        if path.exists():
-            im = Image.open(path).convert("RGBA")
-            bg_r, bg_g, bg_b, _ = im.getpixel((0, 0))
-            new_data = []
-            for r, g, b, a in im.getdata():
-                if a < 10 or (abs(r - bg_r) < 55 and abs(g - bg_g) < 55 and abs(b - bg_b) < 55):
-                    new_data.append((0, 0, 0, 0))
-                else:
-                    lum = int(0.299 * r + 0.587 * g + 0.114 * b)
-                    val = max(175, 255 - lum)
-                    new_data.append((val, val, val, 255))
-            im.putdata(new_data)
-            return im
-    return None
-
-
-def build_rank_image(rank: int, target_h: int) -> Image.Image | None:
-    """Charge le PNG du rang (et assemble 1.png + 0.png pour le 10), redimensionné à target_h."""
-    text = str(rank)
-    imgs = []
-    for ch in text:
-        im = load_digit_png(ch)
-        if im is None:
-            return None
-        bbox = im.getbbox()
-        if bbox:
-            im = im.crop(bbox)
-        scale = target_h / max(1, im.height)
-        im = im.resize((max(1, round(im.width * scale)), target_h), Image.Resampling.LANCZOS)
-        imgs.append(im)
-
-    if len(imgs) == 1:
-        return imgs[0]
-
-    overlap_10 = int(target_h * 0.06)
-    total_w = sum(i.width for i in imgs) - overlap_10 * (len(imgs) - 1)
-    combined = Image.new("RGBA", (max(1, total_w), target_h), (0, 0, 0, 0))
-    cur_x = 0
-    for i in imgs:
-        combined.alpha_composite(i, (cur_x, 0))
-        cur_x += i.width - overlap_10
-    return combined
-
-
-def extract_accent_color(poster: Image.Image) -> tuple[int, int, int]:
-    """Extrait la couleur la plus vibrante/dominante du poster."""
-    small = poster.resize((64, 64), Image.Resampling.LANCZOS).convert("RGB")
-    hsv = small.convert("HSV")
-    best_color = (120, 180, 255)
-    best_score = -1.0
-    for (r, g, b), (h, s, v) in zip(small.getdata(), hsv.getdata()):
-        if v < 45 or s < 35:
-            continue
-        score = (s / 255.0) * 2.0 + (v / 255.0)
-        if score > best_score:
-            best_score = score
-            best_color = (r, g, b)
-    return best_color
-
-
-def apply_poster_glass_effect(
-    digit_img: Image.Image,
-    poster: Image.Image,
-    accent_color: tuple[int, int, int],
-) -> Image.Image:
-    """Remplit le chiffre avec l'affiche floutée lumineuse, un reflet diagonal et un double contour verre."""
-    from PIL import ImageEnhance
-
-    w, h = digit_img.size
-    alpha = digit_img.split()[3]
-
-    # 1. Texture du poster floutée et rehaussée
-    p_rgb = cover(poster, w, h).convert("RGB").filter(ImageFilter.GaussianBlur(radius=6))
-    p_rgb = ImageEnhance.Brightness(p_rgb).enhance(1.18)
-    p_rgb = ImageEnhance.Contrast(p_rgb).enhance(1.15)
-    p_rgb = ImageEnhance.Color(p_rgb).enhance(1.25)
-
-    # 2. Légère harmonisation avec la couleur d'accent
-    tint_layer = Image.new("RGB", (w, h), accent_color)
-    p_rgb = Image.blend(p_rgb, tint_layer, 0.20)
-
-    # 3. Reflet vitré diagonal en haut à gauche
-    gloss = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-    ImageDraw.Draw(gloss).polygon([(0, 0), (w, 0), (0, int(h * 0.55))], fill=(255, 255, 255, 60))
-    gloss = gloss.filter(ImageFilter.GaussianBlur(radius=12))
-    p_rgba = Image.alpha_composite(p_rgb.convert("RGBA"), gloss)
-
-    # 4. Double contour lumineux façon verre épais
-    dilated = alpha.filter(ImageFilter.MaxFilter(5))
-    inner_edge = ImageChops.subtract(dilated, alpha).filter(ImageFilter.GaussianBlur(radius=1))
-    edges = alpha.filter(ImageFilter.FIND_EDGES).filter(ImageFilter.GaussianBlur(radius=1))
-    combined_edge = ImageChops.lighter(inner_edge, edges)
-
-    tr, tg, tb = accent_color
-    rim_color = (min(255, tr + 150), min(255, tg + 150), min(255, tb + 150), 235)
-    rim_layer = Image.new("RGBA", (w, h), rim_color)
-    final_rgba = Image.composite(rim_layer, p_rgba, combined_edge)
-
-    # 5. Découpage strict selon le masque du chiffre
-    fr, fg, fb, _ = final_rgba.split()
-    return Image.merge("RGBA", (fr, fg, fb, alpha))
-
-
-def render_poster_card(poster: Image.Image, rank: int) -> Image.Image:
 def render_poster_card(poster: Image.Image, rank: int) -> Image.Image:
     W, H = POSTER_W, POSTER_H
     base = Image.new("RGBA", (W, H), (4, 5, 8, 255))
