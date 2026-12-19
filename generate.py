@@ -848,24 +848,125 @@ def apply_poster_glass_effect(
 
 
 def render_poster_card(poster: Image.Image, rank: int) -> Image.Image:
-    """Carte 2:3 (680x1020) : grand chiffre via police ArchivoBlack à gauche, affiche à droite, sans recadrage."""
+def render_poster_card(poster: Image.Image, rank: int) -> Image.Image:
     W, H = POSTER_W, POSTER_H
-    base = Image.new("RGBA", (W, H), (14, 14, 14, 255))
+    base = Image.new("RGBA", (W, H), (4, 5, 8, 255))
 
-    is_double = rank >= 10
+    text = str(rank)
+    is_double = len(text) > 1
+
+    poster_w = 385 if not is_double else 350
+    poster_h = round(poster_w * 1.51)
+
     margin_right = 16
-    gap = 12
-    poster_w = 400 if not is_double else 350
-    poster_h = round(poster_w * 1.50)
     poster_x = W - poster_w - margin_right
     poster_y = (H - poster_h) // 2
+    radius = 34
 
-    # 1. Affiche pleine (ratio 2:3) à droite
-    paste_poster(base, poster, poster_x, poster_y, poster_w, poster_h)
+    margin_left = 14
+    gap = 48 if not is_double else 34
+    num_area_w = poster_x - margin_left - gap
+    target_h = int(poster_h * 0.99)
 
-    # 2. Chiffre dessiné par la police à gauche (sans chevaucher l'affiche)
-    text = str(rank)
-    draw_number(base, text, (12, poster_y, poster_x - gap, poster_y + poster_h), "right")
+    custom_fonts = sorted(Path("fonts").glob("*.[ot]tf")) if Path("fonts").exists() else []
+    if custom_fonts:
+        font_path = str(custom_fonts[0])
+    else:
+        font_path = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+        if not os.path.exists(font_path):
+            font_path = "arial.ttf"
+
+    f = ImageFont.truetype(font_path, target_h)
+    l, t, r, b = f.getbbox(text)
+    raw_w, raw_h = max(1, r - l), max(1, b - t)
+
+    tmp_fill = Image.new("L", (raw_w + 30, raw_h + 30), 0)
+    ImageDraw.Draw(tmp_fill).text((15 - l, 15 - t), text, font=f, fill=255)
+
+    fit_w = min(int(raw_w * 0.72), num_area_w)
+    fill_crop = tmp_fill.resize((fit_w, target_h), Image.LANCZOS)
+
+    nx = margin_left + (num_area_w - fit_w) // 2
+    ny = poster_y + (poster_h - target_h) // 2
+
+    fill_mask = Image.new("L", (W, H), 0)
+    fill_mask.paste(fill_crop, (nx, ny))
+
+    thumb = poster.resize((1, 1), Image.Resampling.LANCZOS)
+    dr, dg, db = thumb.getpixel((0, 0))[:3]
+
+    lum = 0.2126 * dr + 0.7152 * dg + 0.0722 * db
+    factor = max(1.0, 140.0 / max(1, lum))
+    tr = min(255, int(dr * factor * 0.95))
+    tg = min(255, int(dg * factor * 0.95))
+    tb = min(255, int(db * factor * 1.05))
+
+    glass_base = Image.new("RGBA", (W, H), (tr, tg, tb, 0))
+    glass_base.putalpha(Image.eval(fill_mask, lambda a: int(a * 0.26)))
+    base.alpha_composite(glass_base)
+
+    edge_inner = fill_mask.filter(ImageFilter.GaussianBlur(3))
+    glass_glow = Image.new("RGBA", (W, H), (tr, tg, tb, 0))
+    glass_glow.putalpha(Image.eval(edge_inner, lambda a: int(a * 0.22)))
+    base.alpha_composite(glass_glow)
+
+    outline_mask = ImageChops.subtract(fill_mask, fill_mask.filter(ImageFilter.MinFilter(3)))
+    edge_highlight = Image.new("RGBA", (W, H), (min(255, tr + 40), min(255, tg + 40), min(255, tb + 50), 0))
+    edge_highlight.putalpha(Image.eval(outline_mask, lambda a: int(a * 0.55)))
+    base.alpha_composite(edge_highlight)
+
+    specular_mask = ImageChops.subtract(fill_mask, ImageChops.offset(fill_mask, 0, 3))
+    specular = Image.new("RGBA", (W, H), (255, 255, 255, 0))
+    specular.putalpha(Image.eval(specular_mask, lambda a: int(a * 0.65)))
+    base.alpha_composite(specular)
+
+    p_resized = poster.resize((poster_w, poster_h), Image.Resampling.LANCZOS).convert("RGBA")
+
+    bleed = 18
+    ambient = poster.resize((poster_w + bleed * 2, poster_h + bleed * 2), Image.Resampling.LANCZOS).convert("RGBA")
+    ambient = ambient.filter(ImageFilter.GaussianBlur(32))
+
+    ambient_mask = Image.new("L", (poster_w + bleed * 2, poster_h + bleed * 2), 0)
+    ImageDraw.Draw(ambient_mask).rounded_rectangle(
+        (0, 0, poster_w + bleed * 2 - 1, poster_h + bleed * 2 - 1),
+        radius=radius + bleed,
+        fill=255,
+    )
+    ambient.putalpha(
+        Image.eval(
+            ambient_mask.filter(ImageFilter.GaussianBlur(16)),
+            lambda a: int(a * 0.52),
+        )
+    )
+    base.alpha_composite(ambient, (poster_x - bleed, poster_y - bleed))
+
+    sheen = Image.new("RGBA", (poster_w, poster_h), (0, 0, 0, 0))
+    ImageDraw.Draw(sheen).polygon(
+        [
+            (0, 0),
+            (int(poster_w * 0.72), 0),
+            (int(poster_w * 0.22), poster_h),
+            (0, poster_h),
+        ],
+        fill=(255, 255, 255, 22),
+    )
+    p_resized.alpha_composite(sheen.filter(ImageFilter.GaussianBlur(24)))
+
+    vignette = Image.new("L", (poster_w, poster_h), 0)
+    ImageDraw.Draw(vignette).rounded_rectangle(
+        (0, 0, poster_w - 1, poster_h - 1), radius=radius, outline=255, width=22
+    )
+    vig_layer = Image.new("RGBA", (poster_w, poster_h), (0, 0, 0, 0))
+    vig_layer.putalpha(Image.eval(vignette.filter(ImageFilter.GaussianBlur(14)), lambda a: int(a * 0.35)))
+    p_resized.alpha_composite(vig_layer)
+
+    mask = Image.new("L", (poster_w, poster_h), 0)
+    ImageDraw.Draw(mask).rounded_rectangle(
+        (0, 0, poster_w - 1, poster_h - 1), radius=radius, fill=255
+    )
+    p_resized.putalpha(mask)
+
+    base.alpha_composite(p_resized, (poster_x, poster_y))
 
     return base.convert("RGB")
 
